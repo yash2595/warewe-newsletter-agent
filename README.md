@@ -85,3 +85,21 @@ Cricket, Space & Startups, Stock Market, Cinema, Health & Fitness.
   the last 3 days, "latest" the last 14 days. Old/undated stories are
   rejected and the rejection counts are shown in the Research step.
 - Relevance % is absolute (concept match in title/summary), not relative.
+
+## General agent — any user, any topic
+Not a fixed topic list. For any goal (Covid, IPL 2021, quantum computing,
+local food, …) the agent extracts the topic, **generates its own search
+queries** (exact phrase, latest-developments, analysis, India variant;
+archive/future aware), fetches live Google/Bing News RSS plus curated
+feeds, ranks by phrase/word match + live search-engine rank, enforces
+date accuracy (a named year = published that year; today/latest =
+recent only), and **synthesises** what the fetched reports collectively
+say (editor's synthesis + takeaways in the UI and newsletter).
+
+Browser mode (GitHub Pages) fetches via rss2json.vercel.app (no per-IP
+quota) with fallbacks, and synthesis is extractive. Backend mode
+(`python3 app.py`) can use Gemini for synthesis: copy `.env.example` to
+`.env`, set `GEMINI_API_KEY` locally (never commit `.env`, never share
+the key). Without a key — or if Gemini fails — it falls back to
+extractive synthesis automatically. Gemini is grounded only in the
+fetched stories; it does not invent facts.

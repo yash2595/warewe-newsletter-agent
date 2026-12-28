@@ -3,8 +3,8 @@
 Stdlib-only Python. Run:  python3 app.py   ->  http://localhost:8000
 
 Pipeline:  Planning -> Research -> Writing -> Review (self-reflection) -> Output
-Tools:     1) multi-source RSS research with ranking + de-duplication
-           2) extractive summarizer
+Tools:     1) dynamic query generation for ANY topic + live RSS research
+           2) synthesis (Gemini if GEMINI_API_KEY in .env, else extractive)
            3) email-safe HTML newsletter generator
 Modes:     Fully Autonomous  |  Human-in-the-Loop (review / edit / approve)
 """
@@ -20,6 +20,21 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 OUTBOX = os.path.join(BASE, "outbox")
 HISTORY_FILE = os.path.join(BASE, "history.json")
 PORT = int(os.environ.get("PORT", "8000"))
+
+def _load_dotenv():
+    """Optional config from a local .env beside app.py (never committed).
+    Supported: GEMINI_API_KEY, GEMINI_MODEL, PORT. Real environment wins."""
+    try:
+        for line in open(os.path.join(BASE, ".env")):
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+    except OSError:
+        pass
+_load_dotenv()
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
 
 # name -> RSS feed. Public, no API key required.
 FEEDS = {
@@ -39,42 +54,72 @@ FEEDS = {
 STOP = set("the a an and or of to in for on with latest news weekly create send our "
            "newsletter subscribers about from this that will are is it its as at by "
            "today current recent now week daily".split())
-# Topic concepts + synonyms: a story must actually match the asked topic.
+# Synonyms are a scoring BOOST only, never the gate: any topic absent
+# here (Covid, quantum computing, local food, anything) works the same
+# via topic phrase + its own words + live search-engine rank.
 SYN = {
- "ai": ["ai","artificial intelligence","llm","large language model","generative ai","machine learning","openai","anthropic","chatgpt","gemini","claude"],
- "agent": ["agent","agents","agentic","autonomous agent","ai assistant"],
- "agents": ["agent","agents","agentic","autonomous agent","ai assistant"],
- "stock": ["stock","stocks","share","shares","sensex","nifty","equity","bse","nse","dalal street"],
- "market": ["market","markets","sensex","nifty","trading","investors"],
- "space": ["space","rocket","satellite","nasa","isro","orbital","spacecraft","launch vehicle"],
- "startup": ["startup","startups","start-up","funding","venture capital","founder","seed round"],
- "startups": ["startup","startups","start-up","funding","venture capital","founder","seed round"],
- "cinema": ["cinema","film","films","movie","movies","bollywood","box office","filmmaker"],
- "film": ["cinema","film","films","movie","movies","bollywood","box office"],
- "bollywood": ["bollywood","cinema","film","movie","box office"],
- "cricket": ["cricket","ipl","wicket","batsman","bowler","test match","odi","t20"],
- "ipl": ["ipl","indian premier league"],
- "health": ["health","fitness","nutrition","disease","doctor","hospital","wellness"],
- "fitness": ["fitness","health","workout","nutrition","exercise"],
- "economy": ["economy","economic","gdp","inflation","rbi","fiscal"],
- "technology": ["technology","tech","software","gadget","smartphone"],
+ "ai": ["artificial intelligence","llm","machine learning","openai","anthropic","chatgpt","gemini","claude"],
+ "agent": ["agents","agentic"], "agents": ["agent","agentic"],
+ "stock": ["sensex","nifty","shares"], "market": ["sensex","nifty"],
+ "ipl": ["indian premier league"], "covid": ["covid-19","coronavirus","sars-cov-2"],
 }
 
+def clean_topic(goal):
+    t = goal.strip().rstrip(".")
+    t = re.sub(r"^(please\s+)?(create|make|write|generate|prepare|give me|show me)\s+"
+               r"(a\s+|an\s+)?(weekly\s+|daily\s+)?(newsletter|article|briefing|report|edition)\s+"
+               r"(on|about|covering)\s+", "", t, flags=re.I)
+    t = re.sub(r"\s+and send it.*$", "", t, flags=re.I)
+    t = re.sub(r"\s+for (our|my) subscribers.*$", "", t, flags=re.I)
+    t = re.sub(r"^(latest|recent|current|today'?s)\s+", "", t, flags=re.I)
+    t = re.sub(r"\s+(news|updates?|headlines)$", "", t, flags=re.I)
+    return t.strip() or goal.strip()
+
 def topic_model(goal):
-    words, groups, used = keywords(goal), [], set()
-    for a, b, label in [("stock","market","stock market"),
-                        ("artificial","intelligence","artificial intelligence")]:
-        if a in words and b in words:
-            groups.append({"label": label,
-                           "terms": list(dict.fromkeys(SYN.get(a,[a]) + SYN.get(b,[b]) + [a+" "+b]))})
-            used.update([a, b])
-    for w in words:
-        if w in used or any(g["label"] in (w, w.rstrip("s")) for g in groups):
-            continue
-        groups.append({"label": w, "terms": SYN.get(w, [w, w.rstrip("s"), w+"s"])})
+    words = keywords(goal)
+    groups = [{"label": w, "terms": list(dict.fromkeys(
+        [w, w.rstrip("s"), w + "s"] + SYN.get(w, [])))} for w in words]
     g = goal.lower()
-    max_age = 3 if re.search(r"\btoday\b", g) else 14 if re.search(r"\b(latest|this week|weekly|current)\b", g) else 60
-    return {"words": words, "groups": groups, "max_age_days": max_age}
+    max_age = 3 if re.search(r"\btoday\b", g) else 14 if re.search(
+        r"\b(latest|this week|weekly|current)\b", g) else 60
+    return {"words": words, "groups": groups, "max_age_days": max_age,
+            "phrase": " ".join(words), "topic": clean_topic(goal)}
+
+def generate_queries(goal):
+    """Dynamic query generation from the goal itself, for ANY topic:
+    exact phrase, angle variants, region variant; archive/future aware.
+    Returns (queries, topic, period, future); queries = [(label, url)]."""
+    period = parse_period(goal)
+    now_year = datetime.now(timezone.utc).year
+    future = bool(period and period["year"] > now_year)
+    topic = re.sub(r"\s+", " ", re.sub(r"\b(19\d{2}|20\d{2})\b", "",
+                   clean_topic(goal))).strip() or " ".join(keywords(goal))
+    def G(q): return ("https://news.google.com/rss/search?q="
+                      + urllib.parse.quote_plus(q) + "&hl=en-IN&gl=IN&ceid=IN:en")
+    def B(q): return ("https://www.bing.com/news/search?q="
+                      + urllib.parse.quote_plus(q) + "&format=rss")
+    if period and not future:
+        y = period["year"]
+        after = f"{y}-{period['month'] or 1:02d}-01"
+        before = (f"{y+1}-01-01" if not period["month"] else
+                  f"{y + (period['month'] == 12)}-{period['month'] % 12 + 1:02d}-01")
+        queries = [("Google News archive 1 search", G(f'"{topic}" {y} after:{after} before:{before}')),
+                   ("Google News archive 2 search", G(f"{topic} {y} news after:{after} before:{before}")),
+                   ("Google News archive 3 search", G(f"{topic} {y} report after:{after} before:{before}")),
+                   ("Bing News archive search", B(f"{topic} {y}")),
+                   ("Bing News archive 2 search", B(f"{topic} {y} report"))]
+    elif future:
+        y = period["year"]
+        queries = [("Google News search", G(f"{topic} {y}")),
+                   ("Bing News search", B(f"{topic} {y}")),
+                   ("Google News preview search", G(f"{topic} {y} preview"))]
+    else:
+        queries = [("Google News search", G(f'"{topic}"')),
+                   ("Google News developments search", G(f"{topic} latest developments")),
+                   ("Bing News search", B(topic)),
+                   ("Google News India search", G(f"{topic} India")),
+                   ("Bing News analysis search", B(f"{topic} analysis"))]
+    return queries, topic, period, future
 
 def _term_hit(text, t):
     return t in text if " " in t else bool(re.search(r"\b" + re.escape(t) + r"\b", text))
@@ -87,15 +132,27 @@ def match_info(item, model):
         in_b = any(_term_hit(body, t) for t in grp["terms"])
         title_g += in_t; any_g += (in_t or in_b)
         score += (10 if in_t else 0) + (4 if in_b else 0)
+    phrase = model.get("phrase", "")
+    phrase_title = len(phrase) > 3 and phrase in title
+    phrase_body = len(phrase) > 3 and phrase in body
+    if phrase_title: score += 14
+    elif phrase_body: score += 6
+    # live search-engine rank is real relevance evidence for any topic
+    from_search, rank = bool(item.get("_search")), item.get("_rank", 999)
+    if from_search:
+        score += max(0, 10 - rank * 0.35)
     n = len(model["groups"])
-    if n > 1 and title_g == n:
-        score += 8
-    ok = bool(n) and (any_g == 1 if n == 1 else
-                      (any_g == 2 or (title_g >= 1 and score >= 10)) if n == 2 else
-                      (any_g >= 2 and title_g >= 1))
-    pct = min(99, round(45 + 45 * any_g / max(1, n) + min(9, title_g * 3)))
+    ok = bool(n) and (phrase_title or phrase_body or any_g == n
+                      or (any_g >= (n + 1) // 2 and title_g >= 1)
+                      or (from_search and any_g >= 1 and rank < 30)
+                      or (from_search and rank < 8))
+    pct = min(99, max(52, round(48 + 34 * any_g / max(1, n)
+                                + (12 if phrase_title else 6 if phrase_body else 0)
+                                + min(5, title_g * 2)
+                                + (4 if from_search and rank < 10 else 0))))
     return {"pass": ok, "score": score, "title_groups": title_g,
             "any_groups": any_g, "pct": pct}
+
 SAMPLE = [  # only if every live feed is unreachable; always labelled as sample
     {"title": "Sample: AI agents move into everyday workflows", "source": "Sample data",
      "link": "https://example.com/sample-1", "published": "",
@@ -224,12 +281,11 @@ def story_date(item):
         return None
 
 def tool_research(goal, limit=7):
-    """Tool 1: research. Fetch feeds, rank, de-duplicate. If the goal names a
-    year/period, ONLY stories published in that period are eligible — current
-    news is never passed off as old (or future) news."""
-    words, period = keywords(goal), parse_period(goal)
+    """Tool 1: research ANY topic. Queries are generated dynamically from
+    the goal, fetched live, ranked, de-duplicated. If the goal names a
+    year/period, ONLY stories published in that period are eligible."""
+    queries, topic, period, future = generate_queries(goal)
     now_year = datetime.now(timezone.utc).year
-    future = bool(period and period["year"] > now_year)
     pool, feeds_ok, feeds_failed = [], [], []
     def _one(item):
         name, url = item
@@ -237,48 +293,14 @@ def tool_research(goal, limit=7):
             return name, _fetch_feed(name, url)
         except Exception:
             return name, []
-    feeds = {}
-    if words:
-        base = " ".join(words)
-        if period and not future:
-            y = period["year"]
-            after = f"{y}-{period['month'] or 1:02d}-01"
-            before = (f"{y+1}-01-01" if not period["month"]
-                      else f"{y + (period['month'] == 12)}-{period['month'] % 12 + 1:02d}-01")
-            # archive search: date operators + year in query, several angles
-            for label, q in [("Google News archive", f"{base} {y} after:{after} before:{before}"),
-                             ("Google News archive 2", f"{base} {y} results after:{after} before:{before}"),
-                             ("Google News archive 3", f"{base} {y} final after:{after} before:{before}")]:
-                feeds[label + " search"] = ("https://news.google.com/rss/search?q="
-                    + urllib.parse.quote_plus(q) + "&hl=en-IN&gl=IN&ceid=IN:en")
-            for label, q in [("Bing News search", f"{base} {y}"),
-                             ("Bing News archive 2 search", f"{base} {y} final"),
-                             ("Bing News archive 3 search", f"{base} {y} results")]:
-                feeds[label] = ("https://www.bing.com/news/search?q="
-                    + urllib.parse.quote_plus(q) + "&format=rss")
-        elif future:
-            # No story can be published in a future year yet: search preview
-            # coverage ABOUT that year, keep real publication dates, say so.
-            q = urllib.parse.quote_plus(f"{base} {period['year']}")
-            feeds["Google News search"] = f"https://news.google.com/rss/search?q={q}&hl=en-IN&gl=IN&ceid=IN:en"
-            feeds["Bing News search"] = f"https://www.bing.com/news/search?q={q}&format=rss"
-        else:
-            q = urllib.parse.quote_plus(base)
-            feeds["Google News search"] = f"https://news.google.com/rss/search?q={q}&hl=en-IN&gl=IN&ceid=IN:en"
-            feeds["Google News India search"] = f"https://news.google.com/rss/search?q={q}+India&hl=en-IN&gl=IN&ceid=IN:en"
-            feeds["Bing News search"] = f"https://www.bing.com/news/search?q={q}&format=rss"
-            syn = " ".join(dict.fromkeys(t for g in topic_model(goal)["groups"] for t in g["terms"][:4]))
-            if syn and syn != base:
-                feeds["Google News topic search"] = ("https://news.google.com/rss/search?q="
-                    + urllib.parse.quote_plus(syn) + "&hl=en-IN&gl=IN&ceid=IN:en")
-                feeds["Bing News topic search"] = ("https://www.bing.com/news/search?q="
-                    + urllib.parse.quote_plus(syn) + "&format=rss")
+    feeds = dict(queries)
     if not period:  # curated feeds are current-only; useless for archive goals
         feeds.update(FEEDS)
     with ThreadPoolExecutor(max_workers=max(1, len(feeds))) as ex:
         for name, got in ex.map(_one, feeds.items()):
-            for it in got:
-                it["_feed"] = name
+            for rank, it in enumerate(got):
+                it["_feed"] = name; it["_rank"] = rank
+                it["_search"] = "search" in name
             if got:
                 pool += got; feeds_ok.append(name)
             else:
@@ -313,7 +335,7 @@ def tool_research(goal, limit=7):
                 "Live feeds unreachable.")
         return [], {"source": "no matching stories", "feeds_ok": feeds_ok,
                     "feeds_failed": feeds_failed, "pool": scanned, "period": period,
-                    "future": future, "rejected_period": rejected_period, "rejected_old": rejected_old, "note": note}
+                    "future": future, "rejected_period": rejected_period, "rejected_old": rejected_old, "topic": topic, "note": note}
     seen_t, seen_l, unique = set(), set(), []
     for item in pool:  # de-dupe by normalised title AND link
         key = _norm(item["title"])[:80]
@@ -341,6 +363,22 @@ def tool_research(goal, limit=7):
             picked.append(item); per_source[item["source"]] += 1
         if len(picked) >= limit:
             break
+    if len(picked) < 5:
+        # general-topic safety net: fill ONLY from live search results for
+        # the generated queries (date-filtered above), never curated filler
+        rest = sorted([i for i in unique if i.get("_search")
+                       and all(i["link"] != p["link"] for p in picked)],
+                      key=score, reverse=True)
+        for item in rest:
+            tset = set(re.findall(r"[a-z]{4,}", item["title"].lower()))
+            if any(len(tset & set(re.findall(r"[a-z]{4,}", p["title"].lower()))) >= max(4, len(tset) * 0.6) for p in picked):
+                continue
+            if per_source[item["source"]] < 3:
+                picked.append({**item, "relevance": round(score(item), 1),
+                               "relevance_pct": min(infos[id(item)]["pct"], 72)})
+                per_source[item["source"]] += 1
+            if len(picked) >= limit:
+                break
     def _og(item):  # enrich missing image + real description from article page
         if item.get("image") and len(item.get("summary", "")) >= 80:
             return item
@@ -367,7 +405,7 @@ def tool_research(goal, limit=7):
         words_n = len((i.get("summary", "") + " " + i.get("title", "")).split())
         i["reading_min"] = max(2, min(6, round(words_n / 22)))
         i.setdefault("image", "")
-        i.pop("_feed", None)
+        i.pop("_feed", None); i.pop("_rank", None); i.pop("_search", None)
     note = ""
     if future:
         note = (f"{period['year']} has not happened yet, so these are preview stories "
@@ -383,7 +421,7 @@ def tool_research(goal, limit=7):
     return picked, {"source": "live RSS archive" if period and not future else "live RSS",
                     "feeds_ok": feeds_ok, "feeds_failed": feeds_failed,
                     "pool": scanned, "period": period, "future": future,
-                    "rejected_period": rejected_period, "rejected_old": rejected_old, "rejected_offtopic": rejected_offtopic, "note": note}
+                    "rejected_period": rejected_period, "rejected_old": rejected_old, "rejected_offtopic": rejected_offtopic, "topic": topic, "note": note}
 
 def tool_summarize(text, sentences=2):
     """Tool 2: extractive summarizer — first meaningful sentences, trimmed."""
@@ -391,7 +429,69 @@ def tool_summarize(text, sentences=2):
     out = " ".join(parts[:sentences]) or (text or "")[:240].strip()
     return out[:320].rstrip() + ("…" if len(out) > 320 else "")
 
-def tool_html(goal, stories, edition=""):
+
+def _extractive_synthesis(goal, stories):
+    if not stories:
+        return {"intro": "", "takeaways": [], "method": "extractive"}
+    topic = clean_topic(goal)
+    goal_words = set(keywords(goal))
+    freq = Counter()
+    for st in stories:
+        for w in re.findall(r"[a-z][a-z-]{3,}", st["title"].lower()):
+            if w not in STOP and w not in goal_words and w not in MONTHS and w not in {"what","when","where","across","after","before","over","under","into","from","with","that","this","will","says","said","new","more","than"}:
+                freq[w] += 1
+    themes = [w for w, c in freq.most_common(3) if c >= 2]
+    sources = list(dict.fromkeys(x["source"] for x in stories))
+    intro = (f"This edition on {topic} draws on {len(stories)} live reports from "
+             f"{len(sources)} publications ({', '.join(sources[:4])}"
+             f"{' and others' if len(sources) > 4 else ''}).")
+    if themes:
+        intro += f" Across them, the recurring threads are {', '.join(themes)}."
+    intro += (f" It opens with “{stories[0]['title']}” and then works through the "
+              "other developments in order of relevance — every claim below links "
+              "back to its original source.")
+    takeaways = [f"{st['title']} ({st['source']}"
+                 + (f", {st['published']})" if st.get("published") else ")")
+                 for st in stories[:3]]
+    return {"intro": intro, "takeaways": takeaways, "method": "extractive"}
+
+def _gemini_synthesis(goal, stories):
+    """Optional: Gemini synthesis grounded ONLY in fetched stories.
+    Key comes from GEMINI_API_KEY in .env/environment — never hardcoded,
+    never logged. Any failure returns None -> extractive fallback."""
+    if not GEMINI_API_KEY or not stories:
+        return None
+    brief = "\n".join(f"- {s['title']} ({s['source']}, {s.get('published','')}): "
+                      f"{s.get('summary','')[:280]}" for s in stories)
+    prompt = ("You are a newsletter editor. Using ONLY the reports below, write "
+              f"a synthesis for a newsletter on \"{clean_topic(goal)}\". Do not "
+              "invent facts, numbers or events not present in the reports. "
+              "Reply with strict JSON: {\"intro\": \"3-4 sentence synthesis\", "
+              "\"takeaways\": [\"3 short takeaways\"]}.\n\nReports:\n" + brief)
+    url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
+           f"{urllib.parse.quote(GEMINI_MODEL)}:generateContent")
+    req = urllib.request.Request(url, method="POST",
+        headers={"Content-Type": "application/json", "x-goog-api-key": GEMINI_API_KEY},
+        data=json.dumps({"contents": [{"parts": [{"text": prompt}]}],
+                         "generationConfig": {"temperature": 0.3,
+                                              "responseMimeType": "application/json"}}).encode())
+    try:
+        with urllib.request.urlopen(req, timeout=20) as res:
+            data = json.load(res)
+        text = data["candidates"][0]["content"]["parts"][0]["text"]
+        out = json.loads(text)
+        intro = str(out.get("intro", "")).strip()
+        takeaways = [str(t).strip() for t in out.get("takeaways", []) if str(t).strip()][:3]
+        if len(intro) >= 80 and takeaways:
+            return {"intro": intro[:1200], "takeaways": takeaways, "method": "gemini"}
+    except Exception:
+        return None
+    return None
+
+def synthesize(goal, stories):
+    return _gemini_synthesis(goal, stories) or _extractive_synthesis(goal, stories)
+
+def tool_html(goal, stories, edition="", synthesis=None):
     """Tool 3: premium email newsletter (inline styles, hero story, images)."""
     date = edition or datetime.now().strftime("%d %B %Y")
     title = goal.strip().rstrip("."); title = title[:1].upper() + title[1:]
@@ -422,6 +522,13 @@ def tool_html(goal, stories, edition=""):
           <div style="font:12px Arial;color:#8a8378;margin-bottom:8px">{html.escape(meta(s))}</div>
           <p style="margin:0;font:15px/1.65 Georgia,serif;color:#3d3a34">{html.escape(s['summary'])}</p>
           <p style="margin:10px 0 0"><a href="{html.escape(s['link'])}" style="font:700 12px Arial;letter-spacing:.08em;color:#b03a2e;text-decoration:none">READ AT SOURCE →</a></p></article>"""
+    synthesis_html = ""
+    if synthesis and synthesis.get("intro"):
+        lis = "".join(f"<li>{html.escape(t)}</li>" for t in synthesis.get("takeaways", []))
+        synthesis_html = f"""<div style="padding:26px 36px 4px">
+        <div style="font:700 11px Arial;letter-spacing:.2em;color:#b03a2e">EDITOR'S SYNTHESIS</div>
+        <p style="margin:10px 0 0;font:16px/1.7 Georgia,serif;color:#3d3a34">{html.escape(synthesis['intro'])}</p>
+        {f'<ul style="margin:12px 0 0;padding-left:19px;font:14.5px/1.75 Georgia,serif;color:#3d3a34">{lis}</ul>' if lis else ''}</div>"""
     return f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(clean)}</title></head>
 <body style="margin:0;background:#ece7dc;padding:36px 16px">
 <div style="max-width:680px;margin:auto;background:#fffdf8;box-shadow:0 18px 50px rgba(20,19,16,.18)">
@@ -430,7 +537,7 @@ def tool_html(goal, stories, edition=""):
     <h1 style="margin:14px 0 10px;font:700 38px/1.12 Georgia,serif">{html.escape(clean)}</h1>
     <div style="font:12px Arial;letter-spacing:.14em;color:#b8b1a2">{html.escape(date.upper())} · {len(stories)} STORIES · RESEARCHED BY AN AUTONOMOUS AGENT</div>
   </div>
-  {hero_html}{rows}
+  {synthesis_html}{hero_html}{rows}
   <footer style="padding:24px 36px;background:#f4f1ea;font:12px/1.7 Arial;color:#8a8378;text-align:center">
     Compiled by Newsletter Agent · Every story links to its original source<br>Reply to unsubscribe</footer>
 </div></body></html>"""
@@ -484,8 +591,11 @@ def run_agent(goal, mode="auto"):
         steps.append({"step": name, "detail": detail,
                       "ms": round((time.time() - started) * 1000)})
     t0 = time.time()
-    step("Planning", f"Goal understood: “{goal}”. Plan: research live sources → "
-                     f"rank & de-duplicate → summarise → self-review → generate newsletter.", t0)
+    queries, topic, _period, _future = generate_queries(goal)
+    step("Planning", f"Goal understood: “{goal}”. Topic extracted: “{topic}”. "
+                     f"Generated {len(queries)} live search queries for this topic, then: "
+                     f"research → rank & de-duplicate → synthesise → self-review → "
+                     f"generate newsletter.", t0)
     t = time.time()
     raw, meta = tool_research(goal)
     step("Research", f"Tool: web research. Scanned {meta['pool']} articles from "
@@ -502,17 +612,20 @@ def run_agent(goal, mode="auto"):
             summ = (f"Reported by {s['source']}" + (f" on {s['published']}" if s.get("published") else "")
                     + ". The full report is linked at the source below.")
         stories.append({**s, "summary": summ})
-    step("Writing", "Tool: summarizer. Wrote a headline + ≤2-sentence summary per story.", t)
+    synthesis = synthesize(goal, stories)
+    step("Writing", f"Tool: summarizer + synthesis ({synthesis['method']}). Wrote a "
+                    f"headline + ≤2-sentence summary per story and an editor's "
+                    f"synthesis of what the {len(stories)} reports collectively say.", t)
     t = time.time()
     review = reflect(goal, stories, meta)
     step("Review", f"Self-reflection score {review['score']}/100 — "
                    + "; ".join(c["detail"] for c in review["checks"]), t)
     t = time.time()
-    newsletter = tool_html(goal, stories)
+    newsletter = tool_html(goal, stories, synthesis=synthesis)
     step("Output", "Tool: HTML generator. Newsletter ready"
                    + (" — awaiting human approval." if mode == "hitl" else "."), t)
     result = {"run_id": run_id, "goal": goal, "mode": mode, "steps": steps,
-              "stories": stories, "review": review, "newsletter_html": newsletter,
+              "stories": stories, "review": review, "synthesis": synthesis, "newsletter_html": newsletter,
               "source": meta["source"], "feeds_ok": meta["feeds_ok"],
               "feeds_failed": meta["feeds_failed"], "pool": meta["pool"],
               "total_ms": round((time.time() - t0) * 1000),
@@ -564,7 +677,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(500, json.dumps({"error": "index.html missing"}))
         elif self.path == "/api/health":
             self._send(200, json.dumps({"ok": True, "service": "newsletter-agent",
-                                        "feeds": list(FEEDS)}))
+                                        "feeds": list(FEEDS), "gemini_configured": bool(GEMINI_API_KEY)}))
         elif self.path == "/api/history":
             self._send(200, json.dumps({"history": _load_history()}))
         else:
@@ -586,7 +699,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not stories:
                     return self._send(400, json.dumps({"error": "No stories left to render."}))
                 goal = (body.get("goal") or "Weekly newsletter").strip()[:240]
-                self._send(200, json.dumps({"newsletter_html": tool_html(goal, stories)}))
+                self._send(200, json.dumps({"newsletter_html": tool_html(goal, stories, synthesis=body.get("synthesis"))}))
             elif self.path == "/api/send":  # simulated send -> outbox file + log
                 newsletter = body.get("html") or ""
                 if "<html" not in newsletter.lower():

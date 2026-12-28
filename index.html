@@ -3,100 +3,78 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>The Briefing Room — Autonomous Newsletter Agent</title>
 <style>
-:root{--ink:#171512;--muted:#6f6a5f;--paper:#f7f4ec;--panel:#fffdf7;--line:#d8d2c4;
---accent:#a83226;--gold:#8a6d2f;--ok:#2e7d52;--serif:Georgia,'Times New Roman',serif;
---sans:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;--mono:ui-monospace,Consolas,monospace}
+:root{--ink:#16130e;--paper:#f6f1e7;--cream:#fffaf0;--card:#fff;--muted:#7a7264;--line:#e7ddcb;--red:#b23a2a;--red2:#8f2b1f;--gold:#c19a3d;--teal:#14655a;--serif:Georgia,'Iowan Old Style','Times New Roman',serif;--sans:Inter,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;--mono:ui-monospace,Consolas,monospace;--shadow:0 18px 45px rgba(38,30,16,.10),0 2px 8px rgba(38,30,16,.06)}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
-body{margin:0;color:var(--ink);font-family:var(--sans);background:var(--paper)}
-a{color:inherit}
-.hero{padding:44px 40px 0;max-width:1500px;margin:auto;border-top:6px solid var(--ink)}
-.kicker{font:700 11px var(--sans);letter-spacing:.32em;color:var(--accent);text-transform:uppercase;
-border-bottom:1px solid var(--ink);padding-bottom:12px;display:flex;justify-content:space-between}
-h1{font:700 clamp(52px,7vw,92px)/.98 var(--serif);margin:26px 0 16px;letter-spacing:-.02em}
-h1 em{font-style:italic;font-weight:400}
-.sub{color:#3d3a34;font:17px/1.65 var(--serif);max-width:720px}
-.stats{display:flex;flex-wrap:wrap;margin-top:30px;border-top:1px solid var(--ink);border-bottom:1px solid var(--line)}
-.stat{padding:14px 26px 14px 0;margin-right:26px;border-right:1px solid var(--line);padding-right:26px}
-.stat:last-child{border-right:0}
-.stat .n{font:700 30px var(--serif)}
-.stat .l{font:700 10px var(--sans);letter-spacing:.18em;color:var(--muted);text-transform:uppercase;margin-top:2px}
-.presets{display:flex;gap:22px;flex-wrap:wrap;margin:20px 0 4px}
-.preset{background:none;border:0;border-bottom:1px solid transparent;color:var(--ink);padding:4px 0;
-cursor:pointer;font:700 12px var(--sans);letter-spacing:.12em;text-transform:uppercase}
-.preset:hover{color:var(--accent);border-bottom-color:var(--accent)}
-main{display:grid;grid-template-columns:400px 1fr 1.05fr;gap:0;max-width:1500px;margin:auto;padding:26px 40px 44px}
-@media(max-width:1250px){main{grid-template-columns:380px 1fr}.col-preview{grid-column:1/-1}}
-@media(max-width:780px){main{grid-template-columns:1fr;padding:20px 18px 30px}.hero{padding:30px 20px 0}}
-.card{padding:6px 30px 6px 0}
-.card+.card{border-left:1px solid var(--line);padding-left:30px}
-@media(max-width:780px){.card+.card{border-left:0;padding-left:0;border-top:1px solid var(--line);margin-top:26px;padding-top:26px}}
-h2{font:700 11px var(--sans);letter-spacing:.26em;text-transform:uppercase;color:var(--ink);margin:0 0 18px;
-border-bottom:2px solid var(--ink);padding-bottom:8px}
-label.lbl{display:block;font:700 11px var(--sans);letter-spacing:.16em;color:var(--muted);text-transform:uppercase;margin-bottom:8px}
-textarea{width:100%;background:var(--panel);border:1px solid #b9b2a2;color:var(--ink);border-radius:2px;
-padding:14px;font:16px/1.55 var(--serif);resize:vertical;min-height:96px}
-textarea:focus,input:focus{outline:2px solid var(--ink);outline-offset:1px}
-.mode{display:grid;grid-template-columns:1fr 1fr;gap:0;margin:16px 0;border:1px solid #b9b2a2}
-.mode button{background:transparent;border:0;color:var(--muted);padding:13px;cursor:pointer;
-font:700 12.5px var(--sans);text-align:left;line-height:1.45}
-.mode button+button{border-left:1px solid #b9b2a2}
+body{margin:0;color:var(--ink);font-family:var(--sans);background:radial-gradient(900px 420px at 85% -80px,rgba(193,154,61,.20),transparent 60%),radial-gradient(700px 380px at -10% 240px,rgba(20,101,90,.10),transparent 60%),var(--paper)}
+a{color:inherit}.hero{max-width:1460px;margin:22px auto 0;padding:0 28px}
+.hero-in{position:relative;overflow:hidden;border-radius:28px;color:var(--cream);background:linear-gradient(135deg,#17130d,#241c11 55%,#3a2415);padding:42px 46px 34px;box-shadow:var(--shadow)}
+.hero-in:after{content:"";position:absolute;right:-90px;top:-90px;width:380px;height:380px;border-radius:50%;border:1px solid rgba(255,250,240,.16);box-shadow:0 0 0 42px rgba(255,250,240,.035),0 0 0 96px rgba(255,250,240,.025)}
+.kicker{position:relative;z-index:1;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font:700 11px var(--sans);letter-spacing:.30em;text-transform:uppercase;color:#e8cf96}
+.kicker span:last-child{color:rgba(255,250,240,.62);letter-spacing:.18em}
+h1{position:relative;z-index:1;font:700 clamp(54px,7vw,96px)/.95 var(--serif);margin:22px 0 14px;letter-spacing:-.025em}
+h1 em{font-style:italic;font-weight:400;color:#e8cf96}
+.sub{position:relative;z-index:1;color:rgba(255,250,240,.86);font:18px/1.65 var(--serif);max-width:780px}.sub b{color:#fff}
+.stats{position:relative;z-index:1;display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-top:30px}
+.stat{background:rgba(255,250,240,.07);border:1px solid rgba(255,250,240,.14);border-radius:16px;padding:15px 17px}
+.stat .n{font:700 32px/1 var(--serif);color:#fff}.stat .l{font:700 10px var(--sans);letter-spacing:.17em;color:rgba(255,250,240,.62);text-transform:uppercase;margin-top:6px}
+.presets{position:relative;z-index:1;display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}
+.preset{background:rgba(255,250,240,.08);border:1px solid rgba(255,250,240,.20);color:var(--cream);padding:9px 15px;border-radius:999px;cursor:pointer;font:700 12px var(--sans);transition:.2s}
+.preset:hover{background:var(--cream);color:var(--ink);transform:translateY(-1px)}
+main{display:grid;grid-template-columns:390px 1fr 1.02fr;gap:22px;max-width:1460px;margin:auto;padding:24px 28px 40px;align-items:start}
+@media(max-width:1250px){main{grid-template-columns:370px 1fr}.col-preview{grid-column:1/-1}.stats{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:820px){main{grid-template-columns:1fr;padding:18px}.hero{padding:0 18px}.hero-in{padding:30px 24px}.stats{grid-template-columns:repeat(2,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:24px;box-shadow:var(--shadow)}
+h2{font:800 11px var(--sans);letter-spacing:.24em;text-transform:uppercase;margin:0 0 18px;display:flex;align-items:center;gap:12px}
+h2:after{content:"";flex:1;height:1px;background:var(--line)}
+label.lbl{display:block;font:700 11px var(--sans);letter-spacing:.14em;color:var(--muted);text-transform:uppercase;margin-bottom:9px}
+textarea{width:100%;background:#fffdf8;border:1.5px solid var(--line);color:var(--ink);border-radius:14px;padding:15px;font:16px/1.55 var(--serif);resize:vertical;min-height:104px;transition:.2s}
+textarea:focus,input:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 4px rgba(193,154,61,.16)}
+.mode{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:15px 0}
+.mode button{background:#faf6ec;border:1.5px solid var(--line);color:var(--muted);padding:13px;border-radius:14px;cursor:pointer;font:700 12.5px var(--sans);text-align:left;line-height:1.45;transition:.2s}
 .mode button small{display:block;font-weight:400;font-size:11px;margin-top:3px}
-.mode button.on{background:var(--ink);color:var(--paper)}
-.run{width:100%;background:var(--accent);color:#fff;border:0;border-radius:2px;padding:16px;cursor:pointer;
-font:700 13px var(--sans);letter-spacing:.16em;text-transform:uppercase}
-.run:hover{background:#8c281e}
-.run:disabled{opacity:.5;cursor:wait}
-.ghost{width:100%;background:transparent;color:var(--ink);border:1px solid var(--ink);border-radius:2px;
-padding:13px;cursor:pointer;font:700 12px var(--sans);letter-spacing:.1em;text-transform:uppercase;margin-top:10px}
-.ghost:hover{background:var(--ink);color:var(--paper)}
-.ghost:disabled{opacity:.35;cursor:not-allowed}
-.step{display:flex;gap:14px;padding:13px 0;border-bottom:1px solid var(--line);opacity:.3;transition:opacity .4s}
-.step.live{opacity:1}
-.step .dot{width:28px;height:28px;flex:none;border:1px solid var(--ink);border-radius:50%;
-display:grid;place-items:center;font:700 11px var(--mono)}
-.step.live .dot{background:var(--ink);color:var(--paper)}
+.mode button.on{background:var(--ink);color:var(--cream);border-color:var(--ink)}
+.run{width:100%;background:linear-gradient(135deg,var(--red),var(--red2));color:#fff;border:0;border-radius:14px;padding:16px;cursor:pointer;font:800 13px var(--sans);letter-spacing:.15em;text-transform:uppercase;box-shadow:0 12px 26px rgba(178,58,42,.28);transition:.2s}
+.run:hover{transform:translateY(-1px)}.run:disabled{opacity:.55;cursor:wait;transform:none}
+.ghost{width:100%;background:#fff;color:var(--ink);border:1.5px solid var(--ink);border-radius:14px;padding:13px;cursor:pointer;font:800 12px var(--sans);letter-spacing:.09em;text-transform:uppercase;margin-top:10px;transition:.2s}
+.ghost:hover{background:var(--ink);color:var(--cream)}.ghost:disabled{opacity:.35;cursor:not-allowed}
+.step{display:flex;gap:13px;padding:13px 0;border-bottom:1px solid #f0e8d8;opacity:.32;transition:.45s}.step.live{opacity:1}
+.step .dot{width:29px;height:29px;flex:none;border:1.5px solid var(--ink);border-radius:50%;display:grid;place-items:center;font:700 11px var(--mono);background:#fff}
+.step.live .dot{background:var(--teal);border-color:var(--teal);color:#fff}
 .step .name{font:700 14px var(--sans);display:flex;justify-content:space-between;gap:10px}
 .step .ms{font:11px var(--mono);color:var(--muted);font-weight:400}
-.step .detail{color:var(--muted);font-size:13px;line-height:1.55;margin-top:3px}
-.score{display:flex;align-items:baseline;gap:16px;margin-top:20px;border-top:2px solid var(--ink);padding-top:16px}
-.score .num{font:700 52px var(--serif)}
-.score .cap{font:700 10px var(--sans);letter-spacing:.18em;color:var(--muted);text-transform:uppercase;line-height:1.8}
-.checks{margin-top:12px;font-size:13px;line-height:2;color:#3d3a34}
-.checks .ok{color:var(--ok)}.checks .bad{color:var(--accent)}
-.story{border-bottom:1px solid var(--line);padding:20px 0;animation:rise .5s both}
-.story:first-child{padding-top:2px}
-@keyframes rise{from{opacity:0}to{opacity:1}}
-.story img{width:100%;height:190px;object-fit:cover;display:block;filter:grayscale(35%);margin-bottom:14px}
-.story:hover img{filter:none}
-.story .meta{font:700 10px var(--sans);letter-spacing:.18em;color:var(--accent);text-transform:uppercase}
-.story h3{font:700 23px/1.28 var(--serif);margin:7px 0}
-.story h3 a{text-decoration:none}.story h3 a:hover{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
-.story p{color:#3d3a34;font:15px/1.65 var(--serif);margin:0}
-.rel{margin-top:12px;display:flex;align-items:center;gap:12px}
-.rel .bar{flex:1;height:3px;background:var(--line)}
-.rel .fill{height:100%;background:var(--accent);transition:width .8s}
-.rel .lab{font:700 10px var(--sans);letter-spacing:.14em;color:var(--muted);text-transform:uppercase;white-space:nowrap}
-.story .tools{margin-top:10px;display:flex;gap:16px}
-.story .tools a,.story .tools button{background:none;border:0;color:var(--muted);cursor:pointer;padding:0;
-font:700 11px var(--sans);letter-spacing:.12em;text-transform:uppercase;text-decoration:none}
-.story .tools a:hover,.story .tools button:hover{color:var(--accent)}
-.story input,.story textarea{background:var(--panel);border:1px solid #b9b2a2;color:var(--ink);
-width:100%;padding:10px;font:14px var(--serif);margin:4px 0;border-radius:2px;min-height:0}
-.empty{color:var(--muted);font:italic 15.5px var(--serif);line-height:1.75;padding:10px 0}
-iframe{width:100%;height:760px;border:1px solid #b9b2a2;background:#ece7dc}
-.status{font:12.5px/1.8 var(--mono);color:var(--muted);margin-top:14px}
-.status.err{color:var(--accent)}
+.step .detail{color:var(--muted);font-size:12.5px;line-height:1.6;margin-top:3px;word-break:break-word}
+.score{display:flex;align-items:baseline;gap:16px;margin-top:20px;background:#faf6ec;border:1px solid var(--line);border-radius:16px;padding:16px 18px}
+.score .num{font:700 50px/1 var(--serif);color:var(--teal)}
+.score .cap{font:700 10px var(--sans);letter-spacing:.17em;color:var(--muted);text-transform:uppercase;line-height:1.8}
+.checks{margin-top:12px;font-size:13px;line-height:1.9;color:#454036}.checks .ok{color:var(--teal)}.checks .bad{color:var(--red)}
+.synthesis{background:linear-gradient(135deg,#fffaf0,#fbf3df);border:1px solid #ead9ae;border-radius:18px;padding:20px 22px;margin-bottom:18px;animation:rise .55s both}
+.synthesis .tag{font:800 10px var(--sans);letter-spacing:.22em;color:var(--gold);text-transform:uppercase}
+.synthesis p{font:16.5px/1.7 var(--serif);margin:9px 0}
+.synthesis ul{margin:10px 0 0;padding-left:19px;color:#454036;font-size:14px;line-height:1.75}
+.story{border:1px solid #efe7d6;border-radius:18px;padding:18px;margin-bottom:16px;background:#fff;animation:rise .55s both;transition:.22s}
+.story:hover{transform:translateY(-2px);box-shadow:0 14px 34px rgba(38,30,16,.10);border-color:#e2d3b4}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.story img{width:100%;height:196px;object-fit:cover;display:block;border-radius:13px;margin-bottom:15px;background:#eee}
+.story .meta{font:800 10px var(--sans);letter-spacing:.16em;color:var(--red);text-transform:uppercase;line-height:1.7}
+.story h3{font:700 23px/1.28 var(--serif);margin:7px 0}.story h3 a{text-decoration:none}.story h3 a:hover{text-decoration:underline;text-underline-offset:3px}
+.story p{color:#454036;font:15px/1.68 var(--serif);margin:0}
+.rel{margin-top:14px}.rel .lab{display:flex;justify-content:space-between;font:700 10px var(--sans);letter-spacing:.13em;color:var(--muted);text-transform:uppercase;margin-bottom:6px}
+.rel .bar{height:6px;background:#f0e8d8;border-radius:99px;overflow:hidden}.rel .fill{height:100%;background:linear-gradient(90deg,var(--gold),var(--red));border-radius:99px;transition:width .8s}
+.story .tools{margin-top:12px;display:flex;gap:16px}
+.story .tools a,.story .tools button{background:none;border:0;color:var(--teal);cursor:pointer;padding:0;font:800 11px var(--sans);letter-spacing:.11em;text-transform:uppercase;text-decoration:none}
+.story .tools a:hover,.story .tools button:hover{color:var(--red)}
+.story input,.story textarea{background:#fffdf8;border:1px solid var(--line);color:var(--ink);width:100%;padding:10px;font:14px var(--serif);margin:4px 0;border-radius:10px;min-height:0}
+.empty{color:var(--muted);font:italic 15.5px/1.75 var(--serif);padding:12px 2px}
+iframe{width:100%;height:780px;border:1px solid var(--line);border-radius:16px;background:#ece7dc}
+.status{font:12.5px/1.75 var(--mono);color:var(--muted);margin-top:14px;word-break:break-word}.status.err{color:var(--red)}
 .log{font:12px/1.95 var(--mono);color:var(--muted);max-height:200px;overflow:auto}
-footer{padding:20px 40px;border-top:1px solid var(--ink);color:var(--muted);max-width:1500px;margin:auto;
-font:700 10px var(--sans);letter-spacing:.16em;text-transform:uppercase;display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+footer{padding:22px 28px 30px;color:var(--muted);max-width:1460px;margin:auto;font:700 10px var(--sans);letter-spacing:.16em;text-transform:uppercase;display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
 </style></head><body>
 
-<header class="hero">
+<header class="hero"><div class="hero-in">
   <div class="kicker"><span>Autonomous Editorial Agent</span><span>Est. 2026 · Live Sources Only</span></div>
   <h1>The Briefing <em>Room</em></h1>
-  <div class="sub">Give the agent any goal — AI, cricket, space, startups, anything.
-  It plans, researches live sources across the web, writes, reviews its own draft,
-  and produces a send-ready premium newsletter.</div>
+  <div class="sub">Any user, <b>any topic</b> — Covid, IPL 2021, quantum computing, local food, anything. The agent builds its own search queries from your goal, fetches live sources, synthesises what they actually say, reviews itself, and produces a send-ready newsletter.</div>
   <div class="stats">
     <div class="stat"><div class="n" id="stFeeds">–</div><div class="l">Live sources</div></div>
     <div class="stat"><div class="n" id="stPool">0</div><div class="l">Articles scanned</div></div>
@@ -105,7 +83,7 @@ font:700 10px var(--sans);letter-spacing:.16em;text-transform:uppercase;display:
     <div class="stat"><div class="n" id="stMs">–</div><div class="l">Run time</div></div>
   </div>
   <div class="presets" id="presets"></div>
-</header>
+</div></header>
 
 <main>
   <section class="card">
@@ -126,7 +104,7 @@ font:700 10px var(--sans);letter-spacing:.16em;text-transform:uppercase;display:
   </section>
 
   <section class="card">
-    <h2>Selected Stories</h2>
+    <h2>Synthesis &amp; Stories</h2><div id="synthesis"></div>
     <div id="stories"><div class="empty">No edition yet. Pick a topic above or type your own goal —
     researched stories will be filed here with images, relevance and sources.</div></div>
   </section>
@@ -151,12 +129,8 @@ let mode='auto',result=null,stories=[],backendOk=false;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const PRESETS=[
  ['AI Agents','Create a weekly newsletter on latest AI agent news and send it to our subscribers.'],
- ['Cricket','Create a weekly newsletter on latest cricket news, India team and IPL'],
- ['Space & Startups','Create a weekly newsletter on space technology and startup funding news'],
- ['Stock Market','Create a weekly newsletter on Indian stock market and economy news'],
- ['Cinema','Create a weekly newsletter on Bollywood and cinema news'],
- ['Health & Fitness','Create a weekly newsletter on health, fitness and nutrition research'],
-];
+ ['Covid','Covid'],['IPL 2021','ipl 2021'],['Quantum Computing','quantum computing'],
+ ['Local Food','local food'],['Stock Market','stock market today']];
 $('presets').innerHTML=PRESETS.map((p,i)=>`<button class="preset" onclick="preset(${i})">${p[0]}</button>`).join('');
 window.preset=i=>{$('goal').value=PRESETS[i][1];$('run').click();};
 function setMode(m){mode=m;$('mAuto').classList.toggle('on',m==='auto');$('mHitl').classList.toggle('on',m==='hitl');}
@@ -216,40 +190,56 @@ function parsePeriod(goal){const m=goal.match(/\b(19\d{2}|20\d{2})\b/);if(!m)ret
 function keywords(goal){return (goal.toLowerCase().match(/[a-z][a-z0-9+#-]{1,}/g)||[])
  .filter(w=>!STOP.has(w)&&!(w in MONTHS)&&(w.length>=3||w==='ai'||w==='ml'));}
 
-/* Topic model: concepts + synonyms. A story must actually match the
-   asked topic (entity in title/summary) — search-feed origin alone,
-   image, or a real summary never makes an off-topic story eligible. */
+/* General topic model — NOT a fixed topic list. Any goal works:
+   the topic phrase + its own words drive dynamic search queries and
+   relevance. The small synonym map below is only a scoring boost for
+   common abbreviations; a topic absent from it (Covid, quantum, local
+   food, anything) is handled exactly the same via phrase/word/search-rank. */
 const SYN={
- ai:['ai','artificial intelligence','llm','large language model','generative ai','machine learning','openai','anthropic','chatgpt','gemini','claude'],
- agent:['agent','agents','agentic','autonomous agent','ai assistant'],
- agents:['agent','agents','agentic','autonomous agent','ai assistant'],
- stock:['stock','stocks','share','shares','sensex','nifty','equity','bse','nse','dalal street'],
- market:['market','markets','sensex','nifty','trading','investors'],
- space:['space','rocket','satellite','nasa','isro','orbital','spacecraft','launch vehicle'],
- startup:['startup','startups','start-up','funding','venture capital','founder','seed round'],
- startups:['startup','startups','start-up','funding','venture capital','founder','seed round'],
- cinema:['cinema','film','films','movie','movies','bollywood','box office','filmmaker'],
- film:['cinema','film','films','movie','movies','bollywood','box office'],
- bollywood:['bollywood','cinema','film','movie','box office'],
- cricket:['cricket','ipl','wicket','batsman','bowler','test match','odi','t20'],
- ipl:['ipl','indian premier league'],
- health:['health','fitness','nutrition','disease','doctor','hospital','wellness'],
- fitness:['fitness','health','workout','nutrition','exercise'],
- economy:['economy','economic','gdp','inflation','rbi','fiscal'],
- technology:['technology','tech','software','gadget','smartphone'],
+ ai:['artificial intelligence','llm','machine learning','openai','anthropic','chatgpt','gemini','claude'],
+ agent:['agents','agentic'],agents:['agent','agentic'],
+ stock:['sensex','nifty','shares'],market:['sensex','nifty'],
+ ipl:['indian premier league'],covid:['covid-19','coronavirus','sars-cov-2'],
 };
+function cleanTopic(goal){
+ let t=goal.trim().replace(/\.$/,'');
+ t=t.replace(/^(please\s+)?(create|make|write|generate|prepare|give me|show me)\s+(a\s+|an\s+)?(weekly\s+|daily\s+)?(newsletter|article|briefing|report|edition)\s+(on|about|covering)\s+/i,'');
+ t=t.replace(/\s+and send it.*$/i,'').replace(/\s+for (our|my) subscribers.*$/i,'');
+ t=t.replace(/^(latest|recent|current|today'?s)\s+/i,'').replace(/\s+(news|updates?|headlines)$/i,'');
+ return t.trim()||goal.trim();
+}
 function topicModel(goal){
- const words=keywords(goal),groups=[],used=new Set();
- const compound=(a,b,label)=>{if(words.includes(a)&&words.includes(b)){
-   groups.push({label,terms:[...new Set([...(SYN[a]||[a]),...(SYN[b]||[b]),a+' '+b])]});
-   used.add(a);used.add(b);}};
- compound('stock','market','stock market');compound('artificial','intelligence','artificial intelligence');
- for(const w of words){if(used.has(w))continue;
-  if(groups.some(g=>g.label===w||g.label===w.replace(/s$/,'')))continue;
-  groups.push({label:w,terms:SYN[w]||[w,w.replace(/s$/,''),w+'s']});}
+ const words=keywords(goal),phrase=words.join(' ');
+ const groups=words.map(w=>({label:w,terms:[...new Set([w,w.replace(/s$/,''),w+'s',...(SYN[w]||[])])]}));
  const g=goal.toLowerCase();
  const maxAgeDays=/\btoday\b/.test(g)?3:/\b(latest|this week|weekly|current)\b/.test(g)?14:60;
- return{words,groups,maxAgeDays,phrases:groups.map(x=>x.label)};
+ return{words,groups,maxAgeDays,phrase,topic:cleanTopic(goal)};
+}
+/* Dynamic query generation from the goal itself — exact phrase, angle
+   variants and region variant, built for ANY topic at runtime. */
+function generateQueries(goal){
+ const period=parsePeriod(goal),nowYear=new Date().getFullYear();
+ const future=!!(period&&period.year>nowYear);
+ const topic=cleanTopic(goal).replace(/\b(19\d{2}|20\d{2})\b/,'').replace(/\s+/g,' ').trim()||keywords(goal).join(' ');
+ const G=q=>`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-IN&gl=IN&ceid=IN:en`;
+ const B=q=>`https://www.bing.com/news/search?q=${encodeURIComponent(q)}&format=rss`;
+ let queries;
+ if(period&&!future){const y=period.year;
+  queries=[['Google News archive 1 search',G(`"${topic}" ${y}`)],
+   ['Google News archive 2 search',G(`${topic} ${y} news`)],
+   ['Google News archive 3 search',G(`${topic} ${y} report`)],
+   ['Bing News archive search',B(`${topic} ${y}`)]];
+ }else if(future){const y=period.year;
+  queries=[['Google News search',G(`${topic} ${y}`)],['Bing News search',B(`${topic} ${y}`)],
+   ['Google News preview search',G(`${topic} ${y} preview`)]];
+ }else{
+  queries=[['Google News search',G(`"${topic}"`)],
+   ['Google News developments search',G(`${topic} latest developments`)],
+   ['Bing News search',B(topic)],
+   ['Google News India search',G(`${topic} India`)],
+   ['Bing News analysis search',B(`${topic} analysis`)]];
+ }
+ return{queries,topic,period,future};
 }
 const termHit=(text,t)=>t.includes(' ')?text.includes(t)
  :new RegExp('\\b'+t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b').test(text);
@@ -261,14 +251,24 @@ function matchInfo(item,model){
   if(inT){titleGroups++;score+=10;} if(inB)score+=4;
   if(inT||inB)anyGroups++;
  }
- if(model.groups.length>1&&model.groups.every(grp=>grp.terms.some(t=>termHit(title,t))))score+=8;
+ const phrase=model.phrase,phraseInTitle=phrase.length>3&&title.includes(phrase);
+ const phraseInBody=phrase.length>3&&body.includes(phrase);
+ if(phraseInTitle)score+=14; else if(phraseInBody)score+=6;
+ /* Search-engine rank is real relevance evidence for any topic: an item
+    a live search returned near the top for the exact generated query is
+    on-topic even when its headline uses different words. */
+ const fromSearch=!!item._search,rank=item._rank??999;
+ if(fromSearch)score+=Math.max(0,10-rank*0.35);
  const n=model.groups.length;
- const pass=n===0?false:n===1?anyGroups===1
-   :n===2?(anyGroups===2||titleGroups>=1&&anyGroups>=1&&score>=10)
-   :(anyGroups>=2&&titleGroups>=1);
- /* absolute relevance, never a relative floor: full concept match in
-    title ~95+, partial-but-real match lower, off-topic never shown */
- const pct=Math.min(99,Math.round(45+45*(anyGroups/Math.max(1,n))+Math.min(9,titleGroups*3)));
+ const pass=n===0?false
+  :phraseInTitle||phraseInBody||anyGroups===n
+  ||(n===1&&anyGroups===1)
+  ||(anyGroups>=Math.ceil(n/2)&&titleGroups>=1)
+  ||(fromSearch&&anyGroups>=1&&rank<30)
+  ||(fromSearch&&rank<8);
+ const pct=Math.min(99,Math.max(52,Math.round(
+  48+34*(anyGroups/Math.max(1,n))+(phraseInTitle?12:phraseInBody?6:0)
+  +Math.min(5,titleGroups*2)+(fromSearch&&rank<10?4:0))));
  return{pass,score,titleGroups,anyGroups,pct};
 }
 const norm=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -285,20 +285,17 @@ async function fetchText(url,timeoutMs=12000){
  const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),timeoutMs);
  try{
   const res=await fetch(url,{signal:ctl.signal});
-  if(!res.ok)throw new Error('HTTP '+res.status);
   const text=await res.text();
+  if(!res.ok)throw new Error('HTTP '+res.status+(text?': '+text.replace(/\s+/g,' ').slice(0,140):''));
   if(!text||text.length<40)throw new Error('empty response');
   return text;
  }finally{clearTimeout(timer);}
 }
-/* Feed fetch chain (browser mode, no backend). Every hop is CORS-enabled:
-   - search feeds (Google/Bing News — they carry any random topic):
-       rss2json first (fast JSON), then allorigins raw XML
-   - curated feeds: allorigins raw XML first, then codetabs, corsproxy.io,
-       rss2json last (its free tier rate-limits bursts of new feeds)
-   First success wins; every failure is swallowed per-feed. */
+/* Feed fetch chain (browser mode, no backend), all CORS-enabled:
+   rss2json.vercel.app primary -> api.rss2json.com -> allorigins raw XML.
+   First success wins; failures are captured per-feed with their reason. */
 async function viaRss2json(name,url){
- const text=await fetchText('https://api.rss2json.com/v1/api.json?rss_url='+encodeURIComponent(url),8000);
+ const text=await fetchText('https://api.rss2json.com/v1/api.json?rss_url='+encodeURIComponent(url),6000);
  const data=JSON.parse(text);
  if(data.status!=='ok'||!Array.isArray(data.items)||!data.items.length)
   throw new Error('rss2json empty');
@@ -320,32 +317,71 @@ async function viaRss2json(name,url){
    summary:clean(it.description||it.content||'').slice(0,600)};
  }).filter(i=>i.title&&i.link).map(cleanStory);
 }
+/* rss2json.vercel.app: same RSS->JSON idea, CORS *, and — crucially —
+   no per-IP daily "new feeds" quota. api.rss2json.com free tier returns
+   429 "today's limit of new feeds from this source" once an IP (shared
+   cloud-browser IPs especially) has converted a few new feed URLs that
+   day; that is why live archive runs scanned 0 while a fresh-IP
+   simulation worked. Primary here, api.rss2json.com only as fallback. */
+async function viaRss2jsonVercel(name,url){
+ const text=await fetchText('https://rss2json.vercel.app/api?url='+encodeURIComponent(url),7000);
+ const data=JSON.parse(text);
+ const raw=Array.isArray(data.items)?data.items:[];
+ if(!raw.length)throw new Error('rss2json-vercel empty');
+ return raw.map(it=>{
+  let link=(it.url||it.link||'').trim();
+  if(link.includes('bing.com/news/apiclick')){
+   try{const u=new URL(link).searchParams.get('url');if(u)link=u;}catch(e){}
+  }
+  const dt=new Date(it.lastModified||it.pubDate||it.published||'');
+  let src=clean(it.author);
+  if(!src||src.includes('search')){
+   const m=clean(it.title).match(/\s[-–|]\s([^-–|]{2,40})$/);
+   src=m?m[1].trim():name.replace(/\s*(archive \d+ )?search$/,'');
+  }
+  return{title:clean(it.title),link,source:src,_feed:name,
+   published:isNaN(dt)?'':fmtDate(dt),
+   published_iso:isNaN(dt)?'':dt.toISOString(),
+   image:it.thumbnail||it.image||'',
+   summary:clean(it.summary||it.description||'').slice(0,600)};
+ }).filter(i=>i.title&&i.link).map(cleanStory);
+}
+/* Feed cache: archive editions are immutable (24h), current feeds 30m.
+   Repeat runs / same topic never re-burn proxy quota or re-wait. */
+const feedMemCache=new Map();
+function feedCacheGet(name,url){
+ if(feedMemCache.has(url))return feedMemCache.get(url);
+ try{
+  const raw=localStorage.getItem('warewe-feed:'+url);
+  if(!raw)return null;
+  const c=JSON.parse(raw),ttl=name.includes('archive')?864e5:18e5;
+  if(Date.now()-c.at>ttl||!Array.isArray(c.items)||!c.items.length)return null;
+  feedMemCache.set(url,c.items);return c.items;
+ }catch(e){return null;}
+}
+function feedCacheSet(url,items){
+ feedMemCache.set(url,items);
+ try{localStorage.setItem('warewe-feed:'+url,
+  JSON.stringify({at:Date.now(),items:items.slice(0,100)}));}catch(e){}
+}
 async function viaXmlProxy(name,url,proxyUrl,timeoutMs){
  const items=parseFeed(name,await fetchText(proxyUrl,timeoutMs));
  if(!items.length)throw new Error('no items');
  return items.map(i=>({...i,_feed:name}));
 }
-async function fetchFeedItems(name,url,retries=0){
- const isSearch=name.includes('search');
+async function fetchFeedItems(name,url){
+ const cached=feedCacheGet(name,url);
+ if(cached)return cached;
  const allorigins='https://api.allorigins.win/raw?url='+encodeURIComponent(url);
- const codetabs='https://api.codetabs.com/v1/proxy?quest='+encodeURIComponent(url);
- const corsproxy='https://corsproxy.io/?url='+encodeURIComponent(url);
- const attempts=isSearch
-  ?[()=>viaRss2json(name,url),
-    /* archive retries: rss2json again after backoff beats waiting on
-       slow XML proxies that mostly time out for search feeds */
-    ...(retries?[async()=>{await sleep(3000);return viaRss2json(name,url);},
-                 async()=>{await sleep(4000);return viaRss2json(name,url);}]:[]),
-    ()=>viaXmlProxy(name,url,allorigins,8000),
-    ()=>viaXmlProxy(name,url,codetabs,5000),
-    ()=>viaXmlProxy(name,url,corsproxy,4000)]
-  :[()=>viaXmlProxy(name,url,allorigins,12000),
-    ()=>viaXmlProxy(name,url,codetabs,6000),
-    ()=>viaRss2json(name,url),
-    ()=>viaXmlProxy(name,url,corsproxy,5000)];
+ /* Short, bounded chain only. Dead hops (codetabs 521, corsproxy.io 401)
+    and sleep-retries were what stretched a failing archive run to 78s:
+    worst case now is 7+6+6s per feed, and archive feeds run in parallel. */
+ const attempts=[()=>viaRss2jsonVercel(name,url),
+                 ()=>viaRss2json(name,url),
+                 ()=>viaXmlProxy(name,url,allorigins,6000)];
  let lastErr=null;
  for(const attempt of attempts){
-  try{return await attempt();}
+  try{const items=await attempt();feedCacheSet(url,items);return items;}
   catch(e){lastErr=e;}
  }
  throw lastErr||new Error('feed unreachable');
@@ -396,85 +432,34 @@ function parseFeed(name,xmlText){
  return items;
 }
 async function toolResearch(goal,limit=7){
- const words=keywords(goal),period=parsePeriod(goal);
+ const{queries,topic,period,future}=generateQueries(goal);
  const nowYear=new Date().getFullYear();
- const future=!!(period&&period.year>nowYear);
  const feeds={};
- if(words.length){
-  const base=words.join(' ');
-  if(period&&!future){ /* archive: SIMPLE queries only — proxies return
-     0 items for after:/before: operator queries (verified live), so the
-     year goes in the query text and the hard date filter below enforces
-     the exact period. Many angles, fetched sequentially with retries. */
-   const y=period.year;
-   const angles=['season','final','news','results','winner','review',
-    'highlights','champion','report','history'];
-   const variants=[`${base} ${y}`,...angles.map(a=>`${base} ${y} ${a}`)];
-   variants.forEach((q,i)=>{
-    feeds[`Google News archive ${i+1} search`]=
-     `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-IN&gl=IN&ceid=IN:en`;
-   });
-   [`${base} ${y}`,`${base} ${y} final`,`${base} ${y} season`].forEach((q,i)=>{
-    feeds[`Bing News archive ${i+1} search`]=
-     `https://www.bing.com/news/search?q=${encodeURIComponent(q)}&format=rss`;
-   });
-  }else if(future){ /* preview coverage ABOUT that year, real dates kept */
-   const q=encodeURIComponent(`${base} ${period.year}`);
-   feeds['Google News search']=`https://news.google.com/rss/search?q=${q}&hl=en-IN&gl=IN&ceid=IN:en`;
-   feeds['Bing News search']=`https://www.bing.com/news/search?q=${q}&format=rss`;
-  }else{
-   const q=encodeURIComponent(base);
-   feeds['Google News search']=`https://news.google.com/rss/search?q=${q}&hl=en-IN&gl=IN&ceid=IN:en`;
-   feeds['Google News India search']=`https://news.google.com/rss/search?q=${q}+India&hl=en-IN&gl=IN&ceid=IN:en`;
-   feeds['Bing News search']=`https://www.bing.com/news/search?q=${q}&format=rss`;
-   const syn=[...new Set(topicModel(goal).groups.flatMap(g=>g.terms.slice(0,4)))].join(' ');
-   if(syn&&syn!==base){
-    feeds['Google News topic search']=`https://news.google.com/rss/search?q=${encodeURIComponent(syn)}&hl=en-IN&gl=IN&ceid=IN:en`;
-    feeds['Bing News topic search']=`https://www.bing.com/news/search?q=${encodeURIComponent(syn)}&format=rss`;
-   }
-  }
- }
+ for(const[name,url]of queries)feeds[name]=url;
  if(!period)Object.assign(feeds,FEEDS); /* curated feeds are current-only */
  const entries=Object.entries(feeds).sort((a,b)=>
   (b[0].includes('search')?1:0)-(a[0].includes('search')?1:0));
- const settled=[];
  const archive=!!(period&&!future);
+ const settled=[],feedErrors={};
+ const grab=async([name,url])=>{
+  try{const items=await fetchFeedItems(name,url);
+   items.forEach((it,i)=>{it._feed=name;it._rank=i;it._search=name.includes('search');});
+   settled.push({name,items});}
+  catch(e){settled.push({name,items:[]});
+   feedErrors[name]=String(e&&e.message||e).slice(0,140);}
+ };
  if(archive){
-  /* Sequential search feeds first: parallel bursts trip proxy rate
-     limits (rss2json 429) and every archive feed then returns 0.
-     Longer deadline, retries per feed, stop once enough period-true
-     stories are in hand. */
-  const deadline=Date.now()+60000;
-  const seenKeys=new Set();let periodHits=0;
-  for(const[name,url]of entries){
-   if(Date.now()>deadline||periodHits>=12)break;
-   let items=[];
-   try{items=await fetchFeedItems(name,url,1);}catch(e){items=[];}
-   settled.push({name,items});
-   for(const it of items){
-    const dt=it.published_iso?new Date(it.published_iso):null;
-    const key=norm(it.title).slice(0,80);
-    if(dt&&!isNaN(dt)&&dt.getUTCFullYear()===period.year
-     &&(!period.month||dt.getUTCMonth()+1===period.month)
-     &&!seenKeys.has(key)){seenKeys.add(key);periodHits++;}
-   }
-   await sleep(1200); /* stay under proxy burst limits */
-  }
+  await Promise.race([Promise.all(entries.map(grab)),sleep(20000)]);
  }else{
   const queue=[...entries];
   const workers=Promise.all(Array.from({length:6},async()=>{
-   while(queue.length){
-    const[name,url]=queue.shift();
-    try{settled.push({name,items:await fetchFeedItems(name,url)});}
-    catch(e){settled.push({name,items:[]});}
-   }
+   while(queue.length)await grab(queue.shift());
   }));
   await Promise.race([workers,sleep(22000)]);
  }
  let pool=[];const feedsOk=[],feedsFailed=[];
  for(const s of settled){if(s.items.length){pool=pool.concat(s.items);feedsOk.push(s.name);}else feedsFailed.push(s.name);}
  const scanned=pool.length;
- /* period filter: exact year/month, undated rejected, never substitute */
  let rejected=0;
  if(period&&!future){
   pool=pool.filter(item=>{
@@ -483,8 +468,6 @@ async function toolResearch(goal,limit=7){
     &&(!period.month||dt.getUTCMonth()+1===period.month);
    if(!ok)rejected++;return ok;});
  }
- /* recency: 'today/latest' (and a plain current-news goal) must never
-    be answered with old stories; undated/future-dated rejected too */
  let rejectedOld=0;
  if(!period){
   const model0=topicModel(goal),cutoff=Date.now()-model0.maxAgeDays*864e5;
@@ -493,12 +476,13 @@ async function toolResearch(goal,limit=7){
    const ok=dt&&!isNaN(dt)&&dt.getTime()>=cutoff&&dt.getTime()<=Date.now()+864e5;
    if(!ok)rejectedOld++;return ok;});
  }
+ const queryList=queries.map(q=>q[0].replace(/ search$/,''));
  if(!pool.length){
   const note=period&&!future
    ?`No stories published in ${period.year} were found in the archives searched; current news was NOT substituted.`
    :'Live feeds unreachable.';
   return{stories:[],meta:{source:'no matching stories',feeds_ok:feedsOk,
-   feeds_failed:feedsFailed,pool:scanned,period,future,rejected_period:rejected,rejected_old:rejectedOld,note}};
+   feeds_failed:feedsFailed,feed_errors:feedErrors,pool:scanned,period,future,topic,queries:queryList,rejected_period:rejected,rejected_old:rejectedOld,note}};
  }
  const seenT=new Set(),seenL=new Set(),unique=[];
  for(const item of pool){
@@ -512,36 +496,43 @@ async function toolResearch(goal,limit=7){
   +(period&&item.title.includes(String(period.year))?5:0)
   +(item.summary.length>=80?2:item.summary?0.5:0)
   +(item.image?0.5:0);
- /* strict threshold: off-topic stories are rejected outright, never
-    used to fill the edition up to 5-7 */
  const ranked=unique.filter(i=>infos.get(i).pass).sort((a,b)=>score(b)-score(a));
  const rejectedOfftopic=unique.length-ranked.length;
  const picked=[],perSource={};
- const tryPick=item=>{
+ const tryPick=(item,pctCap)=>{
   const tset=new Set(item.title.toLowerCase().match(/[a-z]{4,}/g)||[]);
   const nearDup=picked.some(p=>{
    const pset=new Set(p.title.toLowerCase().match(/[a-z]{4,}/g)||[]);
    const inter=[...tset].filter(x=>pset.has(x)).length;
    return inter>=Math.max(4,tset.size*0.6);
   });
-  if(nearDup||(perSource[item.source]||0)>=3)return;
-  picked.push({...item,relevance:Math.round(score(item)*10)/10,relevance_pct:infos.get(item).pct});
-  perSource[item.source]=(perSource[item.source]||0)+1;
+  if(nearDup||(perSource[item.source]||0)>=3)return false;
+  picked.push({...item,relevance:Math.round(score(item)*10)/10,
+   relevance_pct:Math.min(infos.get(item).pct,pctCap||99)});
+  perSource[item.source]=(perSource[item.source]||0)+1;return true;
  };
  for(const item of ranked){tryPick(item);if(picked.length>=limit)break;}
+ /* General-topic safety net: if strict matching found <5, fill ONLY from
+    live search results for the generated queries (date-filtered above),
+    best search rank first — never curated off-topic filler. */
+ if(picked.length<5){
+  const rest=unique.filter(i=>i._search&&!picked.some(p=>p.link===i.link))
+   .sort((a,b)=>score(b)-score(a));
+  for(const item of rest){tryPick(item,72);if(picked.length>=Math.min(limit,7))break;}
+ }
  for(const i of picked){
   const n=((i.summary||'')+' '+i.title).split(/\s+/).length;
   i.reading_min=Math.max(2,Math.min(6,Math.round(n/22)));
-  i.image=i.image||'';delete i._feed;
+  i.image=i.image||'';delete i._feed;delete i._rank;delete i._search;
  }
  let note='';
  if(future)note=`${period.year} has not happened yet, so these are preview stories published in ${nowYear} or earlier ABOUT ${period.year} — each story shows its real publication date.`;
  else if(picked.length<5&&!period)
-  note=`Only ${picked.length} stories actually matched “${goal}” in the last ${model.maxAgeDays} days; off-topic and older stories were rejected, not substituted.`;
+  note=`Only ${picked.length} stories actually matched “${topic}” in the last ${model.maxAgeDays} days; older stories were rejected, not substituted.`;
  else if(period&&picked.length<5)
   note=`Only ${picked.length} stories published in ${period.year} matched in the archives searched; newer stories were rejected, not substituted.`;
  return{stories:picked,meta:{source:period&&!future?'live RSS archive (browser mode)':'live RSS (browser mode)',
-  feeds_ok:feedsOk,feeds_failed:feedsFailed,pool:scanned,period,future,
+  feeds_ok:feedsOk,feeds_failed:feedsFailed,feed_errors:feedErrors,pool:scanned,period,future,topic,queries:queryList,
   rejected_period:rejected,rejected_old:rejectedOld,rejected_offtopic:rejectedOfftopic,note}};
 }
 function toolSummarize(text,sentences=2){
@@ -549,7 +540,28 @@ function toolSummarize(text,sentences=2){
  const out=parts.slice(0,sentences).join(' ')||String(text||'').slice(0,240).trim();
  return out.slice(0,320).replace(/\s+$/,'')+(out.length>320?'…':'');
 }
-function toolHtml(goal,storiesList){
+
+/* Synthesis: what the fetched stories collectively say — themes are
+   mined from the actual headlines, never invented. Browser mode is
+   extractive; the Python backend upgrades this with Gemini when
+   GEMINI_API_KEY is configured in .env, with this as fallback. */
+function synthesize(goal,storiesList){
+ if(!storiesList.length)return{intro:'',takeaways:[],method:'extractive'};
+ const topic=cleanTopic(goal),goalWords=new Set(keywords(goal));
+ const freq={};
+ for(const st of storiesList)
+  for(const w of (st.title.toLowerCase().match(/[a-z][a-z-]{3,}/g)||[]))
+   if(!STOP.has(w)&&!goalWords.has(w)&&!(w in MONTHS)&&!['what','when','where','across','after','before','over','under','into','from','with','that','this','will','says','said','new','more','than'].includes(w))freq[w]=(freq[w]||0)+1;
+ const themes=Object.entries(freq).filter(([,c])=>c>=2).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([w])=>w);
+ const sources=[...new Set(storiesList.map(x=>x.source))];
+ const intro=`This edition on ${topic} draws on ${storiesList.length} live reports from ${sources.length} publications (${sources.slice(0,4).join(', ')}${sources.length>4?' and others':''}).`
+  +(themes.length?` Across them, the recurring threads are ${themes.join(', ')}.`:'')
+  +` It opens with “${storiesList[0].title}” and then works through the other developments in order of relevance — every claim below links back to its original source.`;
+ const takeaways=storiesList.slice(0,3).map(st=>
+  `${st.title}${st.published?' ('+st.source+', '+st.published+')':' ('+st.source+')'}`);
+ return{intro,takeaways,method:'extractive'};
+}
+function toolHtml(goal,storiesList,synthesis){
  const date=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'long',year:'numeric'});
  let title=goal.trim().replace(/\.$/,'');title=title.charAt(0).toUpperCase()+title.slice(1);
  let cleanTitle=title.replace(/^(create|make|write|generate)\s+(a\s+)?(weekly\s+)?newsletter\s+(on|about)\s+/i,'')
@@ -584,6 +596,7 @@ function toolHtml(goal,storiesList){
   <h1 style="margin:14px 0 10px;font:700 38px/1.12 Georgia,serif">${esc(cleanTitle)}</h1>
   <div style="font:12px Arial;letter-spacing:.14em;color:#b8b1a2">${esc(date.toUpperCase())} · ${storiesList.length} STORIES · RESEARCHED BY AN AUTONOMOUS AGENT</div>
  </div>
+ ${synthesis&&synthesis.intro?`<div style="padding:26px 36px 4px"><div style="font:700 11px Arial;letter-spacing:.2em;color:#b03a2e">EDITOR'S SYNTHESIS</div><p style="margin:10px 0 0;font:16px/1.7 Georgia,serif;color:#3d3a34">${esc(synthesis.intro)}</p>${synthesis.takeaways&&synthesis.takeaways.length?`<ul style="margin:12px 0 0;padding-left:19px;font:14.5px/1.75 Georgia,serif;color:#3d3a34">${synthesis.takeaways.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}</div>`:''}
  ${heroHtml}${rows}
  <footer style="padding:24px 36px;background:#f4f1ea;font:12px/1.7 Arial;color:#8a8378;text-align:center">
   Compiled by Newsletter Agent · Every story links to its original source<br>Reply to unsubscribe</footer>
@@ -630,22 +643,24 @@ function reflect(goal,storiesList,meta){
 async function runAgentClient(goal,runMode){
  const steps=[],t0=performance.now();
  const step=(name,detail,started)=>steps.push({step:name,detail,ms:Math.round(performance.now()-started)});
- step('Planning',`Goal understood: “${goal}”. Plan: research live sources → rank & de-duplicate → summarise → self-review → generate newsletter.`,t0);
+ const plan=generateQueries(goal);
+ step('Planning',`Goal understood: “${goal}”. Topic extracted: “${plan.topic}”. Generated ${plan.queries.length} live search queries for this topic, then: research → rank & de-duplicate → synthesise → self-review → generate newsletter.`,t0);
  let t=performance.now();
  const{stories:raw,meta}=await toolResearch(goal);
- step('Research',`Tool: web research. Scanned ${meta.pool} articles from ${meta.feeds_ok.length} feeds (${meta.feeds_ok.join(', ')||'none'}); selected ${raw.length} by relevance${meta.rejected_period?`; rejected ${meta.rejected_period} outside the requested period`:''}${meta.rejected_old?`; rejected ${meta.rejected_old} too old/undated`:''}${meta.rejected_offtopic?`; rejected ${meta.rejected_offtopic} off-topic`:''}.${meta.note?' '+meta.note:''}`,t);
+ step('Research',`Tool: web research. Scanned ${meta.pool} articles from ${meta.feeds_ok.length} feeds (${meta.feeds_ok.join(', ')||'none'}); selected ${raw.length} by relevance${meta.rejected_period?`; rejected ${meta.rejected_period} outside the requested period`:''}${meta.rejected_old?`; rejected ${meta.rejected_old} too old/undated`:''}${meta.rejected_offtopic?`; rejected ${meta.rejected_offtopic} off-topic`:''}.${meta.feeds_failed.length?`; failed feeds: ${meta.feeds_failed.map(n=>n+(meta.feed_errors&&meta.feed_errors[n]?' ('+meta.feed_errors[n]+')':'')).join(', ')}`:''}.${meta.note?' '+meta.note:''}`,t);
  t=performance.now();
  const written=raw.map(s=>({...s,summary:s.summary.length>=40?toolSummarize(s.summary)
    :`Reported by ${s.source}${s.published?' on '+s.published:''}. The full report is linked at the source below.`}));
- step('Writing','Tool: summarizer. Wrote a headline + ≤2-sentence summary per story.',t);
+ const synthesis=synthesize(goal,written);
+ step('Writing',`Tool: summarizer + synthesis (${synthesis.method}). Wrote a headline + ≤2-sentence summary per story and an editor's synthesis of what the ${written.length} reports collectively say.`,t);
  t=performance.now();
  const review=reflect(goal,written,meta);
  step('Review',`Self-reflection score ${review.score}/100 — `+review.checks.map(c=>c.detail).join('; '),t);
  t=performance.now();
- const newsletter=toolHtml(goal,written);
+ const newsletter=toolHtml(goal,written,synthesis);
  step('Output','Tool: HTML generator. Newsletter ready'+(runMode==='hitl'?' — awaiting human approval.':'.'),t);
  return{run_id:Math.random().toString(16).slice(2,10),goal,mode:runMode,steps,
-  stories:written,review,newsletter_html:newsletter,source:meta.source,
+  stories:written,review,synthesis,newsletter_html:newsletter,source:meta.source,
   feeds_ok:meta.feeds_ok,feeds_failed:meta.feeds_failed,pool:meta.pool,
   total_ms:Math.round(performance.now()-t0),created_at:new Date().toISOString()};
 }
@@ -688,6 +703,10 @@ function renderReview(r){$('reviewBox').innerHTML=`<div class="score"><div class
  <div class="cap">Self-reflection<br>score / 100</div></div>
  <div class="checks">${r.checks.map(c=>`<div><span class="${c.ok?'ok':'bad'}">${c.ok?'✓':'✕'}</span>
  <b>${esc(c.label)}</b> — ${esc(c.detail)}</div>`).join('')}</div>`;}
+function renderSynthesis(syn){
+ const box=$('synthesis');if(!box)return;
+ box.innerHTML=syn&&syn.intro?`<div class="synthesis"><div class="tag">Editor's Synthesis · ${esc(syn.method||'extractive')}</div><p>${esc(syn.intro)}</p>${syn.takeaways&&syn.takeaways.length?`<ul>${syn.takeaways.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}</div>`:'';
+}
 function renderStories(editable){
  $('stories').innerHTML=stories.length?stories.map((s,i)=>`<article class="story" style="animation-delay:${i*90}ms">
   ${s.image?`<img src="${esc(s.image)}" alt="" loading="lazy" onerror="this.remove()">`:''}
@@ -726,7 +745,7 @@ $('run').onclick=async()=>{
   countUp($('stScore'),data.review.score);$('stMs').textContent=(data.total_ms/1000).toFixed(1)+'s';
   renderSteps(data.steps);
   for(let i=0;i<data.steps.length;i++){$('step'+i).classList.add('live');await sleep(380);}
-  renderReview(data.review);
+  renderReview(data.review);renderSynthesis(data.synthesis);
   $('footMeta').textContent=`${data.pool} articles scanned · ${data.feeds_ok.length} feeds live · run ${data.run_id}`;
   $('preview').srcdoc=data.newsletter_html;
   if(mode==='hitl'){renderStories(true);$('approve').hidden=false;
@@ -751,10 +770,10 @@ $('approve').onclick=async()=>{collectEdits();
  try{
   let html=null;
   if(backendOk){
-   try{html=(await postJSON('api/render',{goal:result.goal,stories})).newsletter_html;}
+   try{html=(await postJSON('api/render',{goal:result.goal,stories,synthesis:result.synthesis})).newsletter_html;}
    catch(e){backendOk=false;}
   }
-  if(!html)html=toolHtml(result.goal,stories);
+  if(!html)html=toolHtml(result.goal,stories,result.synthesis||synthesize(result.goal,stories));
   result.newsletter_html=html;$('preview').srcdoc=html;
   renderStories(false);$('approve').hidden=true;$('send').disabled=false;
   $('status').className='status';$('status').textContent='Approved by editor. Newsletter generated with your edits.';
