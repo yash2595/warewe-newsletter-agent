@@ -252,7 +252,12 @@ async function viaRss2json(name,url){
    try{const u=new URL(link).searchParams.get('url');if(u)link=u;}catch(e){}
   }
   const dt=new Date(it.pubDate);
-  return{title:clean(it.title),link,source:clean(it.author)||name,_feed:name,
+  let src=clean(it.author);
+  if(!src||src.includes('search')){ /* publisher is the title suffix */
+   const m=clean(it.title).match(/\s[-–|]\s([^-–|]{2,40})$/);
+   src=m?m[1].trim():name.replace(/\s*(archive \d+ )?search$/,'');
+  }
+  return{title:clean(it.title),link,source:src,_feed:name,
    published:isNaN(dt)?clean(it.pubDate).slice(0,16):fmtDate(dt),
    published_iso:isNaN(dt)?'':dt.toISOString(),
    image:it.thumbnail||(it.enclosure&&it.enclosure.link)||'',
@@ -264,16 +269,20 @@ async function viaXmlProxy(name,url,proxyUrl,timeoutMs){
  if(!items.length)throw new Error('no items');
  return items.map(i=>({...i,_feed:name}));
 }
-async function fetchFeedItems(name,url){
+async function fetchFeedItems(name,url,retries=0){
  const isSearch=name.includes('search');
  const allorigins='https://api.allorigins.win/raw?url='+encodeURIComponent(url);
  const codetabs='https://api.codetabs.com/v1/proxy?quest='+encodeURIComponent(url);
  const corsproxy='https://corsproxy.io/?url='+encodeURIComponent(url);
  const attempts=isSearch
   ?[()=>viaRss2json(name,url),
-    ()=>viaXmlProxy(name,url,allorigins,12000),
-    ()=>viaXmlProxy(name,url,codetabs,6000),
-    ()=>viaXmlProxy(name,url,corsproxy,5000)]
+    /* archive retries: rss2json again after backoff beats waiting on
+       slow XML proxies that mostly time out for search feeds */
+    ...(retries?[async()=>{await sleep(3000);return viaRss2json(name,url);},
+                 async()=>{await sleep(4000);return viaRss2json(name,url);}]:[]),
+    ()=>viaXmlProxy(name,url,allorigins,8000),
+    ()=>viaXmlProxy(name,url,codetabs,5000),
+    ()=>viaXmlProxy(name,url,corsproxy,4000)]
   :[()=>viaXmlProxy(name,url,allorigins,12000),
     ()=>viaXmlProxy(name,url,codetabs,6000),
     ()=>viaRss2json(name,url),
@@ -337,20 +346,22 @@ async function toolResearch(goal,limit=7){
  const feeds={};
  if(words.length){
   const base=words.join(' ');
-  if(period&&!future){ /* archive search with date operators */
-   const y=period.year,mm=String(period.month||1).padStart(2,'0');
-   const after=`${y}-${mm}-01`;
-   const before=!period.month?`${y+1}-01-01`
-    :`${y+(period.month===12?1:0)}-${String(period.month%12+1).padStart(2,'0')}-01`;
-   for(const[label,q]of[['Google News archive search',`${base} ${y} after:${after} before:${before}`],
-     ['Google News archive 2 search',`${base} ${y} results after:${after} before:${before}`],
-     ['Google News archive 3 search',`${base} ${y} final after:${after} before:${before}`],
-     ['Bing News search',`${base} ${y}`],
-     ['Bing News archive 2 search',`${base} ${y} final`],
-     ['Bing News archive 3 search',`${base} ${y} results`]])
-    feeds[label]=label.startsWith('Bing')
-     ?`https://www.bing.com/news/search?q=${encodeURIComponent(q)}&format=rss`
-     :`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-IN&gl=IN&ceid=IN:en`;
+  if(period&&!future){ /* archive: SIMPLE queries only — proxies return
+     0 items for after:/before: operator queries (verified live), so the
+     year goes in the query text and the hard date filter below enforces
+     the exact period. Many angles, fetched sequentially with retries. */
+   const y=period.year;
+   const angles=['season','final','news','results','winner','review',
+    'highlights','champion','report','history'];
+   const variants=[`${base} ${y}`,...angles.map(a=>`${base} ${y} ${a}`)];
+   variants.forEach((q,i)=>{
+    feeds[`Google News archive ${i+1} search`]=
+     `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-IN&gl=IN&ceid=IN:en`;
+   });
+   [`${base} ${y}`,`${base} ${y} final`,`${base} ${y} season`].forEach((q,i)=>{
+    feeds[`Bing News archive ${i+1} search`]=
+     `https://www.bing.com/news/search?q=${encodeURIComponent(q)}&format=rss`;
+   });
   }else if(future){ /* preview coverage ABOUT that year, real dates kept */
    const q=encodeURIComponent(`${base} ${period.year}`);
    feeds['Google News search']=`https://news.google.com/rss/search?q=${q}&hl=en-IN&gl=IN&ceid=IN:en`;
@@ -365,15 +376,40 @@ async function toolResearch(goal,limit=7){
  if(!period)Object.assign(feeds,FEEDS); /* curated feeds are current-only */
  const entries=Object.entries(feeds).sort((a,b)=>
   (b[0].includes('search')?1:0)-(a[0].includes('search')?1:0));
- const settled=[];const queue=[...entries];
- const workers=Promise.all(Array.from({length:6},async()=>{
-  while(queue.length){
-   const[name,url]=queue.shift();
-   try{settled.push({name,items:await fetchFeedItems(name,url)});}
-   catch(e){settled.push({name,items:[]});}
+ const settled=[];
+ const archive=!!(period&&!future);
+ if(archive){
+  /* Sequential search feeds first: parallel bursts trip proxy rate
+     limits (rss2json 429) and every archive feed then returns 0.
+     Longer deadline, retries per feed, stop once enough period-true
+     stories are in hand. */
+  const deadline=Date.now()+60000;
+  const seenKeys=new Set();let periodHits=0;
+  for(const[name,url]of entries){
+   if(Date.now()>deadline||periodHits>=12)break;
+   let items=[];
+   try{items=await fetchFeedItems(name,url,1);}catch(e){items=[];}
+   settled.push({name,items});
+   for(const it of items){
+    const dt=it.published_iso?new Date(it.published_iso):null;
+    const key=norm(it.title).slice(0,80);
+    if(dt&&!isNaN(dt)&&dt.getUTCFullYear()===period.year
+     &&(!period.month||dt.getUTCMonth()+1===period.month)
+     &&!seenKeys.has(key)){seenKeys.add(key);periodHits++;}
+   }
+   await sleep(1200); /* stay under proxy burst limits */
   }
- }));
- await Promise.race([workers,sleep(22000)]);
+ }else{
+  const queue=[...entries];
+  const workers=Promise.all(Array.from({length:6},async()=>{
+   while(queue.length){
+    const[name,url]=queue.shift();
+    try{settled.push({name,items:await fetchFeedItems(name,url)});}
+    catch(e){settled.push({name,items:[]});}
+   }
+  }));
+  await Promise.race([workers,sleep(22000)]);
+ }
  let pool=[];const feedsOk=[],feedsFailed=[];
  for(const s of settled){if(s.items.length){pool=pool.concat(s.items);feedsOk.push(s.name);}else feedsFailed.push(s.name);}
  const scanned=pool.length;
