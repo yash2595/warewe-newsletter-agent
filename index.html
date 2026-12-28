@@ -207,8 +207,24 @@ const SAMPLE=[
 ];
 const clean=t=>{const d=document.createElement('div');d.innerHTML=String(t||'');
  return (d.textContent||'').replace(/\s+/g,' ').trim();};
+const MONTHS={january:1,february:2,march:3,april:4,may:5,june:6,july:7,august:8,
+ september:9,october:10,november:11,december:12,jan:1,feb:2,mar:3,apr:4,jun:6,
+ jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+function parsePeriod(goal){const m=goal.match(/\b(19\d{2}|20\d{2})\b/);if(!m)return null;
+ let month=null;for(const n in MONTHS)if(new RegExp('\\b'+n+'\\b').test(goal.toLowerCase())){month=MONTHS[n];break;}
+ return{year:+m[1],month};}
 function keywords(goal){return (goal.toLowerCase().match(/[a-z][a-z0-9+#-]{1,}/g)||[])
- .filter(w=>!STOP.has(w)&&(w.length>=3||w==='ai'||w==='ml'));}
+ .filter(w=>!STOP.has(w)&&!(w in MONTHS)&&(w.length>=3||w==='ai'||w==='ml'));}
+const norm=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+function cleanStory(it){ /* headline matches story; summary never headline repeated */
+ let title=(it.title||'').trim();const source=(it.source||'').trim();
+ if(source&&norm(title).endsWith(norm(source)))
+  title=title.replace(/\s*[-–|]\s*[^-–|]+$/,'').trim()||title;
+ it.title=title;let summ=(it.summary||'').trim();
+ if(norm(summ).startsWith(norm(title).slice(0,60))||norm(summ)===norm(title))summ='';
+ if(source&&norm(summ).endsWith(norm(source))&&summ.length<title.length+40)summ='';
+ it.summary=summ;return it;}
+function fmtDate(dt){return dt.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});}
 async function fetchText(url,timeoutMs=12000){
  const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),timeoutMs);
  try{
@@ -237,11 +253,11 @@ async function viaRss2json(name,url){
   }
   const dt=new Date(it.pubDate);
   return{title:clean(it.title),link,source:clean(it.author)||name,_feed:name,
-   published:isNaN(dt)?clean(it.pubDate).slice(0,16)
-    :dt.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}),
+   published:isNaN(dt)?clean(it.pubDate).slice(0,16):fmtDate(dt),
+   published_iso:isNaN(dt)?'':dt.toISOString(),
    image:it.thumbnail||(it.enclosure&&it.enclosure.link)||'',
    summary:clean(it.description||it.content||'').slice(0,600)};
- }).filter(i=>i.title&&i.link);
+ }).filter(i=>i.title&&i.link).map(cleanStory);
 }
 async function viaXmlProxy(name,url,proxyUrl,timeoutMs){
  const items=parseFeed(name,await fetchText(proxyUrl,timeoutMs));
@@ -280,8 +296,8 @@ function parseFeed(name,xmlText){
   if(!title||!link)continue;
   const rawDate=childText(it,'pubDate');
   let published='';const dt=new Date(rawDate);
-  published=isNaN(dt)?clean(rawDate).slice(0,16)
-   :dt.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
+  published=isNaN(dt)?clean(rawDate).slice(0,16):fmtDate(dt);
+  const published_iso=isNaN(dt)?'':dt.toISOString();
   const descRaw=childText(it,'description');
   let img='',srcName=name;
   for(const c of it.children){
@@ -295,7 +311,7 @@ function parseFeed(name,xmlText){
   if(link.includes('bing.com/news/apiclick')){
    try{const u=new URL(link).searchParams.get('url');if(u)link=u;}catch(e){}
   }
-  items.push({title,link,source:srcName,published,image:img,summary:clean(descRaw).slice(0,600)});
+  items.push(cleanStory({title,link,source:srcName,published,published_iso,image:img,summary:clean(descRaw).slice(0,600)}));
  }
  if(!items.length){ /* Atom */
   for(const e of doc.getElementsByTagName('entry')){
@@ -305,23 +321,48 @@ function parseFeed(name,xmlText){
    if(!title||!link)continue;
    const summRaw=childText(e,'summary')||childText(e,'content')||'';
    const m=summRaw.match(/<img[^>]+src=["']([^"']+)/i);
-   items.push({title,link,source:name,published:clean(childText(e,'published')).slice(0,10),
-    image:m?m[1]:'',summary:clean(summRaw).slice(0,600)});
+   const rawIso=clean(childText(e,'published'));const adt=new Date(rawIso);
+   items.push(cleanStory({title,link,source:name,
+    published:isNaN(adt)?rawIso.slice(0,10):fmtDate(adt),
+    published_iso:isNaN(adt)?'':adt.toISOString(),
+    image:m?m[1]:'',summary:clean(summRaw).slice(0,600)}));
   }
  }
  return items;
 }
 async function toolResearch(goal,limit=7){
- const words=keywords(goal);
- const feeds={...FEEDS};
+ const words=keywords(goal),period=parsePeriod(goal);
+ const nowYear=new Date().getFullYear();
+ const future=!!(period&&period.year>nowYear);
+ const feeds={};
  if(words.length){
-  const q=encodeURIComponent(words.join(' '));
-  feeds['Google News search']=`https://news.google.com/rss/search?q=${q}&hl=en-IN&gl=IN&ceid=IN:en`;
-  feeds['Google News India']=`https://news.google.com/rss/search?q=${q}+India&hl=en-IN&gl=IN&ceid=IN:en`;
-  feeds['Bing News search']=`https://www.bing.com/news/search?q=${q}&format=rss`;
+  const base=words.join(' ');
+  if(period&&!future){ /* archive search with date operators */
+   const y=period.year,mm=String(period.month||1).padStart(2,'0');
+   const after=`${y}-${mm}-01`;
+   const before=!period.month?`${y+1}-01-01`
+    :`${y+(period.month===12?1:0)}-${String(period.month%12+1).padStart(2,'0')}-01`;
+   for(const[label,q]of[['Google News archive search',`${base} ${y} after:${after} before:${before}`],
+     ['Google News archive 2 search',`${base} ${y} results after:${after} before:${before}`],
+     ['Google News archive 3 search',`${base} ${y} final after:${after} before:${before}`],
+     ['Bing News search',`${base} ${y}`],
+     ['Bing News archive 2 search',`${base} ${y} final`],
+     ['Bing News archive 3 search',`${base} ${y} results`]])
+    feeds[label]=label.startsWith('Bing')
+     ?`https://www.bing.com/news/search?q=${encodeURIComponent(q)}&format=rss`
+     :`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-IN&gl=IN&ceid=IN:en`;
+  }else if(future){ /* preview coverage ABOUT that year, real dates kept */
+   const q=encodeURIComponent(`${base} ${period.year}`);
+   feeds['Google News search']=`https://news.google.com/rss/search?q=${q}&hl=en-IN&gl=IN&ceid=IN:en`;
+   feeds['Bing News search']=`https://www.bing.com/news/search?q=${q}&format=rss`;
+  }else{
+   const q=encodeURIComponent(base);
+   feeds['Google News search']=`https://news.google.com/rss/search?q=${q}&hl=en-IN&gl=IN&ceid=IN:en`;
+   feeds['Google News India search']=`https://news.google.com/rss/search?q=${q}+India&hl=en-IN&gl=IN&ceid=IN:en`;
+   feeds['Bing News search']=`https://www.bing.com/news/search?q=${q}&format=rss`;
+  }
  }
- /* Search feeds first (they carry any random topic), limited concurrency
-    so free proxies do not rate-limit the run. */
+ if(!period)Object.assign(feeds,FEEDS); /* curated feeds are current-only */
  const entries=Object.entries(feeds).sort((a,b)=>
   (b[0].includes('search')?1:0)-(a[0].includes('search')?1:0));
  const settled=[];const queue=[...entries];
@@ -332,17 +373,31 @@ async function toolResearch(goal,limit=7){
    catch(e){settled.push({name,items:[]});}
   }
  }));
- /* Hard deadline: search feeds land first, so after 18s we publish with
-    whatever has arrived instead of waiting on slow proxy stragglers. */
- await Promise.race([workers,sleep(18000)]);
+ await Promise.race([workers,sleep(22000)]);
  let pool=[];const feedsOk=[],feedsFailed=[];
  for(const s of settled){if(s.items.length){pool=pool.concat(s.items);feedsOk.push(s.name);}else feedsFailed.push(s.name);}
- if(!pool.length)return{stories:SAMPLE.map(s=>({...s,relevance_pct:50,reading_min:2})),
-  meta:{source:'sample data (live feeds unavailable)',feeds_ok:[],feeds_failed:feedsFailed,pool:0}};
- const seen=new Set(),unique=[];
+ const scanned=pool.length;
+ /* period filter: exact year/month, undated rejected, never substitute */
+ let rejected=0;
+ if(period&&!future){
+  pool=pool.filter(item=>{
+   const dt=item.published_iso?new Date(item.published_iso):null;
+   const ok=dt&&!isNaN(dt)&&dt.getUTCFullYear()===period.year
+    &&(!period.month||dt.getUTCMonth()+1===period.month);
+   if(!ok)rejected++;return ok;});
+ }
+ if(!pool.length){
+  const note=period&&!future
+   ?`No stories published in ${period.year} were found in the archives searched; current news was NOT substituted.`
+   :'Live feeds unreachable.';
+  return{stories:[],meta:{source:'no matching stories',feeds_ok:feedsOk,
+   feeds_failed:feedsFailed,pool:scanned,period,future,rejected_period:rejected,note}};
+ }
+ const seenT=new Set(),seenL=new Set(),unique=[];
  for(const item of pool){
-  const key=item.title.toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,80);
-  if(key&&!seen.has(key)){seen.add(key);unique.push(item);}
+  const key=norm(item.title).slice(0,80);
+  const lk=item.link.toLowerCase().replace(/[?#].*$/,'');
+  if(key&&!seenT.has(key)&&!seenL.has(lk)){seenT.add(key);seenL.add(lk);unique.push(item);}
  }
  const phrases=[];for(let i=0;i<words.length-1;i++)phrases.push(words[i]+' '+words[i+1]);
  const has=(text,w)=>new RegExp('\\b'+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'s?\\b').test(text);
@@ -351,14 +406,16 @@ async function toolResearch(goal,limit=7){
   let s=0;
   for(const w of words){if(has(title,w))s+=4;if(has(body,w))s+=1.5;}
   for(const p of phrases){if(title.includes(p))s+=6;if(body.includes(p))s+=3;}
+  if(period&&title.includes(String(period.year)))s+=5;
   return s;
  };
  const score=item=>keywordScore(item)
-  +((item._feed||'').includes('search')?3:0)   /* search results are on-topic by construction */
-  +(item.image?1.5:0)+(item.summary?0.5:0);    /* image is a tie-breaker, never the headline act */
+  +((item._feed||'').includes('search')?3:0)
+  +(item.summary.length>=80?9:item.summary?0.5:0) /* real description wins */
+  +(item.image?1.5:0);
  let ranked=[...unique].sort((a,b)=>score(b)-score(a));
- const relevant=ranked.filter(i=>keywordScore(i)>0||(i._feed||'').includes('search'));
- if(relevant.length>=5)ranked=relevant;
+ const relevant=ranked.filter(i=>keywordScore(i)>0);
+ if(relevant.length>=3)ranked=relevant;
  const picked=[],perSource={};
  const tryPick=item=>{
   const tset=new Set(item.title.toLowerCase().match(/[a-z]{4,}/g)||[]);
@@ -372,22 +429,20 @@ async function toolResearch(goal,limit=7){
   perSource[item.source]=(perSource[item.source]||0)+1;
  };
  for(const item of ranked){tryPick(item);if(picked.length>=limit)break;}
- if(picked.length<5){ /* deadline/slow feeds: fill from the full pool, best first */
-  const chosen=new Set(picked.map(i=>i.link));
-  for(const item of [...unique].sort((a,b)=>score(b)-score(a))){
-   if(!chosen.has(item.link))tryPick(item);
-   if(picked.length>=limit)break;
-  }
- }
  const top=Math.max(1,...picked.map(i=>i.relevance||0));
  for(const i of picked){
   i.relevance_pct=i.relevance?Math.max(18,Math.round(100*i.relevance/top)):18;
   const n=((i.summary||'')+' '+i.title).split(/\s+/).length;
   i.reading_min=Math.max(2,Math.min(6,Math.round(n/22)));
-  i.image=i.image||'';
+  i.image=i.image||'';delete i._feed;
  }
- return{stories:picked,meta:{source:'live RSS (browser mode)',feeds_ok:feedsOk,
-  feeds_failed:feedsFailed,pool:unique.length}};
+ let note='';
+ if(future)note=`${period.year} has not happened yet, so these are preview stories published in ${nowYear} or earlier ABOUT ${period.year} — each story shows its real publication date.`;
+ else if(period&&picked.length<5)
+  note=`Only ${picked.length} stories published in ${period.year} matched in the archives searched; newer stories were rejected, not substituted.`;
+ return{stories:picked,meta:{source:period&&!future?'live RSS archive (browser mode)':'live RSS (browser mode)',
+  feeds_ok:feedsOk,feeds_failed:feedsFailed,pool:scanned,period,future,
+  rejected_period:rejected,note}};
 }
 function toolSummarize(text,sentences=2){
  const parts=String(text||'').split(/(?<=[.!?])\s+/).map(s=>s.trim()).filter(s=>s.length>30);
@@ -455,9 +510,17 @@ function reflect(goal,storiesList,meta){
  checks.push({label:'On-topic',ok:onTopic>=Math.max(1,n-2),
   detail:`${onTopic}/${n} stories match the goal keywords`});
  if(onTopic<Math.max(1,n-2))score-=15;
- if(meta.source.includes('sample')){
+ if(meta.period&&!meta.future&&n){
+  const inP=storiesList.filter(x=>x.published_iso
+   &&new Date(x.published_iso).getUTCFullYear()===meta.period.year).length;
+  checks.push({label:'Date accuracy',ok:inP===n,
+   detail:`${inP}/${n} stories actually published in ${meta.period.year}`});
+  if(inP!==n)score-=30;
+ }
+ if(meta.note)checks.push({label:'Period honesty',ok:true,detail:meta.note});
+ if(meta.source.includes('sample')||meta.source==='no matching stories'){
   checks.push({label:'Live data',ok:false,
-   detail:'Live feeds unreachable — sample data used and labelled, not passed off as news'});
+   detail:meta.note||'Live feeds unreachable — not passed off as news'});
   score-=25;
  }else{
   checks.push({label:'Live data',ok:true,
@@ -471,9 +534,10 @@ async function runAgentClient(goal,runMode){
  step('Planning',`Goal understood: “${goal}”. Plan: research live sources → rank & de-duplicate → summarise → self-review → generate newsletter.`,t0);
  let t=performance.now();
  const{stories:raw,meta}=await toolResearch(goal);
- step('Research',`Tool: web research. Scanned ${meta.pool} articles from ${meta.feeds_ok.length} feeds (${meta.feeds_ok.join(', ')||'none'}); selected ${raw.length} by relevance.`,t);
+ step('Research',`Tool: web research. Scanned ${meta.pool} articles from ${meta.feeds_ok.length} feeds (${meta.feeds_ok.join(', ')||'none'}); selected ${raw.length} by relevance${meta.rejected_period?`; rejected ${meta.rejected_period} outside the requested period`:''}.${meta.note?' '+meta.note:''}`,t);
  t=performance.now();
- const written=raw.map(s=>({...s,summary:toolSummarize(s.summary)}));
+ const written=raw.map(s=>({...s,summary:s.summary.length>=40?toolSummarize(s.summary)
+   :`Reported by ${s.source}${s.published?' on '+s.published:''}. The full report is linked at the source below.`}));
  step('Writing','Tool: summarizer. Wrote a headline + ≤2-sentence summary per story.',t);
  t=performance.now();
  const review=reflect(goal,written,meta);

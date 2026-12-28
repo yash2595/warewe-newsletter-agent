@@ -63,10 +63,11 @@ def _fetch_feed(name, url, timeout=7):
         title, link = _clean(it.findtext("title")), (it.findtext("link") or "").strip()
         if not title or not link:
             continue
-        published = ""
+        published, published_iso = "", ""
         raw_date = it.findtext("pubDate") or ""
         try:
-            published = parsedate_to_datetime(raw_date).astimezone(timezone.utc).strftime("%d %b %Y")
+            dt = parsedate_to_datetime(raw_date).astimezone(timezone.utc)
+            published = dt.strftime("%d %b %Y"); published_iso = dt.isoformat()
         except Exception:
             published = _clean(raw_date)[:16]
         desc_raw = it.findtext("description") or ""
@@ -94,9 +95,9 @@ def _fetch_feed(name, url, timeout=7):
                 link = qs["url"][0]
         src_el = it.find("source")
         src_name = _clean(src_el.text) if src_el is not None and src_el.text else name
-        items.append({"title": title, "link": link, "source": src_name,
-                      "published": published, "image": img,
-                      "summary": _clean(desc_raw)[:600]})
+        items.append(clean_story({"title": title, "link": link, "source": src_name,
+                      "published": published, "published_iso": published_iso, "image": img,
+                      "summary": _clean(desc_raw)[:600]}))
     # Atom feeds (e.g. The Verge) use <entry> with namespaced tags
     if not items:
         ns = {"a": "http://www.w3.org/2005/Atom"}
@@ -107,19 +108,70 @@ def _fetch_feed(name, url, timeout=7):
             if title and link:
                 summ_raw = e.findtext("a:summary", "", ns) or e.findtext("a:content", "", ns) or ""
                 m = re.search(r'<img[^>]+src=["\']([^"\']+)', summ_raw)
-                items.append({"title": title, "link": link, "source": name,
-                              "published": _clean(e.findtext("a:published", "", ns))[:10],
+                raw_iso = _clean(e.findtext("a:published", "", ns))
+                try:
+                    pub = datetime.fromisoformat(raw_iso.replace("Z", "+00:00")).strftime("%d %b %Y")
+                except Exception:
+                    pub = raw_iso[:10]
+                items.append(clean_story({"title": title, "link": link, "source": name,
+                              "published": pub, "published_iso": raw_iso,
                               "image": m.group(1) if m else "",
-                              "summary": _clean(summ_raw)[:600]})
+                              "summary": _clean(summ_raw)[:600]}))
     return items
+
+MONTHS = {m: i + 1 for i, m in enumerate(
+    "january february march april may june july august september october november december".split())}
+MONTHS.update({m[:3]: v for m, v in list(MONTHS.items())})
+
+def parse_period(goal):
+    """Extract requested year/month, e.g. 'ipl 2021' -> {year:2021}. None if absent."""
+    m = re.search(r"\b(19\d{2}|20\d{2})\b", goal)
+    if not m:
+        return None
+    month = None
+    for name, num in MONTHS.items():
+        if re.search(r"\b" + name + r"\b", goal.lower()):
+            month = num; break
+    return {"year": int(m.group(1)), "month": month}
 
 def keywords(goal):
     words = re.findall(r"[a-z][a-z0-9+#-]{1,}", goal.lower())
-    return [w for w in words if w not in STOP and (len(w) >= 3 or w in ("ai", "ml"))]
+    return [w for w in words if w not in STOP and w not in MONTHS
+            and (len(w) >= 3 or w in ("ai", "ml"))]
+
+def _norm(text):
+    return re.sub(r"[^a-z0-9]", "", (text or "").lower())
+
+def clean_story(item):
+    """Headline must match story: strip trailing '- Source'; summary must be
+    real source text, never the headline repeated."""
+    title, source = item["title"].strip(), (item.get("source") or "").strip()
+    if source and _norm(title).endswith(_norm(source)):
+        title = re.sub(r"\s*[-–|]\s*[^\-–|]+$", "", title).strip() or title
+    item["title"] = title
+    summ = (item.get("summary") or "").strip()
+    # Google News descriptions are just "<a>headline</a> Source" -> not a summary
+    if _norm(summ).startswith(_norm(title)[:60]) or _norm(summ) == _norm(title):
+        summ = ""
+    if source and _norm(summ).endswith(_norm(source)) and len(summ) < len(title) + 40:
+        summ = ""
+    item["summary"] = summ
+    return item
+
+def story_date(item):
+    iso = item.get("published_iso") or ""
+    try:
+        return datetime.fromisoformat(iso.replace("Z", "+00:00"))
+    except Exception:
+        return None
 
 def tool_research(goal, limit=7):
-    """Tool 1: research. Fetch all feeds, rank by goal relevance, de-duplicate."""
-    words = keywords(goal)
+    """Tool 1: research. Fetch feeds, rank, de-duplicate. If the goal names a
+    year/period, ONLY stories published in that period are eligible — current
+    news is never passed off as old (or future) news."""
+    words, period = keywords(goal), parse_period(goal)
+    now_year = datetime.now(timezone.utc).year
+    future = bool(period and period["year"] > now_year)
     pool, feeds_ok, feeds_failed = [], [], []
     def _one(item):
         name, url = item
@@ -127,42 +179,90 @@ def tool_research(goal, limit=7):
             return name, _fetch_feed(name, url)
         except Exception:
             return name, []
-    feeds = dict(FEEDS)
+    feeds = {}
     if words:
-        q = urllib.parse.quote_plus(" ".join(words))
-        feeds["Google News search"] = f"https://news.google.com/rss/search?q={q}&hl=en-IN&gl=IN&ceid=IN:en"
-        feeds["Google News India"] = f"https://news.google.com/rss/search?q={q}+India&hl=en-IN&gl=IN&ceid=IN:en"
-        feeds["Bing News search"] = f"https://www.bing.com/news/search?q={q}&format=rss"
-    with ThreadPoolExecutor(max_workers=len(feeds)) as ex:
+        base = " ".join(words)
+        if period and not future:
+            y = period["year"]
+            after = f"{y}-{period['month'] or 1:02d}-01"
+            before = (f"{y+1}-01-01" if not period["month"]
+                      else f"{y + (period['month'] == 12)}-{period['month'] % 12 + 1:02d}-01")
+            # archive search: date operators + year in query, several angles
+            for label, q in [("Google News archive", f"{base} {y} after:{after} before:{before}"),
+                             ("Google News archive 2", f"{base} {y} results after:{after} before:{before}"),
+                             ("Google News archive 3", f"{base} {y} final after:{after} before:{before}")]:
+                feeds[label + " search"] = ("https://news.google.com/rss/search?q="
+                    + urllib.parse.quote_plus(q) + "&hl=en-IN&gl=IN&ceid=IN:en")
+            for label, q in [("Bing News search", f"{base} {y}"),
+                             ("Bing News archive 2 search", f"{base} {y} final"),
+                             ("Bing News archive 3 search", f"{base} {y} results")]:
+                feeds[label] = ("https://www.bing.com/news/search?q="
+                    + urllib.parse.quote_plus(q) + "&format=rss")
+        elif future:
+            # No story can be published in a future year yet: search preview
+            # coverage ABOUT that year, keep real publication dates, say so.
+            q = urllib.parse.quote_plus(f"{base} {period['year']}")
+            feeds["Google News search"] = f"https://news.google.com/rss/search?q={q}&hl=en-IN&gl=IN&ceid=IN:en"
+            feeds["Bing News search"] = f"https://www.bing.com/news/search?q={q}&format=rss"
+        else:
+            q = urllib.parse.quote_plus(base)
+            feeds["Google News search"] = f"https://news.google.com/rss/search?q={q}&hl=en-IN&gl=IN&ceid=IN:en"
+            feeds["Google News India search"] = f"https://news.google.com/rss/search?q={q}+India&hl=en-IN&gl=IN&ceid=IN:en"
+            feeds["Bing News search"] = f"https://www.bing.com/news/search?q={q}&format=rss"
+    if not period:  # curated feeds are current-only; useless for archive goals
+        feeds.update(FEEDS)
+    with ThreadPoolExecutor(max_workers=max(1, len(feeds))) as ex:
         for name, got in ex.map(_one, feeds.items()):
+            for it in got:
+                it["_feed"] = name
             if got:
                 pool += got; feeds_ok.append(name)
             else:
                 feeds_failed.append(name)
+    scanned = len(pool)
+    # ---- period filter: exact year (and month), undated rejected ----
+    rejected_period = 0
+    if period and not future:
+        kept = []
+        for item in pool:
+            dt = story_date(item)
+            if dt and dt.year == period["year"] and (not period["month"] or dt.month == period["month"]):
+                kept.append(item)
+            else:
+                rejected_period += 1
+        pool = kept
     if not pool:
-        return [dict(s) for s in SAMPLE], {"source": "sample data (live feeds unavailable)",
-                                           "feeds_ok": [], "feeds_failed": feeds_failed, "pool": 0}
-    seen, unique = set(), []
-    for item in pool:  # de-dupe by normalised title + link host path
-        key = re.sub(r"[^a-z0-9]", "", item["title"].lower())[:80]
-        if key and key not in seen:
-            seen.add(key); unique.append(item)
+        note = (f"No stories published in {period['year']} were found in the archives searched; "
+                "current news was NOT substituted." if period and not future else
+                "Live feeds unreachable.")
+        return [], {"source": "no matching stories", "feeds_ok": feeds_ok,
+                    "feeds_failed": feeds_failed, "pool": scanned, "period": period,
+                    "future": future, "rejected_period": rejected_period, "note": note}
+    seen_t, seen_l, unique = set(), set(), []
+    for item in pool:  # de-dupe by normalised title AND link
+        key = _norm(item["title"])[:80]
+        link_key = re.sub(r"[?#].*$", "", item["link"].lower())
+        if key and key not in seen_t and link_key not in seen_l:
+            seen_t.add(key); seen_l.add(link_key); unique.append(item)
     phrases = [" ".join(words[i:i+2]) for i in range(len(words) - 1)]
     def score(item):
         title, body = item["title"].lower(), item["summary"].lower()
         s = sum(4 for w in words if re.search(r"\b" + re.escape(w) + r"s?\b", title))
         s += sum(1.5 for w in words if re.search(r"\b" + re.escape(w) + r"s?\b", body))
         s += sum(6 for p in phrases if p in title) + sum(3 for p in phrases if p in body)
-        if item["summary"]:
+        if period and str(period["year"]) in title:
+            s += 5
+        if len(item["summary"]) >= 80:
+            s += 9  # real source description beats headline-only items
+        elif item["summary"]:
             s += 0.5
         if item.get("image"):
-            s += 6
+            s += 1.5
         return s
     ranked = sorted(unique, key=score, reverse=True)
     relevant = [i for i in ranked if score(i) > 0.5]
-    if len(relevant) >= 5:
+    if len(relevant) >= 3:
         ranked = relevant
-    # keep source diversity: at most 3 stories from one publication
     picked, per_source = [], Counter()
     for item in ranked:
         tset = set(re.findall(r"[a-z]{4,}", item["title"].lower()))
@@ -173,30 +273,47 @@ def tool_research(goal, limit=7):
             picked.append(item); per_source[item["source"]] += 1
         if len(picked) >= limit:
             break
-    # enrich missing images from article og:image (parallel, best-effort)
-    def _og(item):
-        if item.get("image"):
+    def _og(item):  # enrich missing image + real description from article page
+        if item.get("image") and len(item.get("summary", "")) >= 80:
             return item
         try:
             req = urllib.request.Request(item["link"], headers={"User-Agent": "Mozilla/5.0 NewsletterAgent/2.0"})
             page = urllib.request.urlopen(req, timeout=5).read(300000).decode("utf-8", "ignore")
-            m = re.search(r'property=["\']og:image["\'][^>]+content=["\']([^"\']+)', page) or \
-                re.search(r'content=["\']([^"\']+)["\'][^>]+property=["\']og:image', page)
-            if m:
-                item["image"] = html.unescape(m.group(1))
+            if not item.get("image"):
+                m = re.search(r'property=["\']og:image["\'][^>]+content=["\']([^"\']+)', page) or \
+                    re.search(r'content=["\']([^"\']+)["\'][^>]+property=["\']og:image', page)
+                if m:
+                    item["image"] = html.unescape(m.group(1))
+            if len(item.get("summary", "")) < 80:
+                m = re.search(r'property=["\']og:description["\'][^>]+content=["\']([^"\']+)', page) or \
+                    re.search(r'name=["\']description["\'][^>]+content=["\']([^"\']+)', page)
+                if m and len(_clean(m.group(1))) >= 60:
+                    item["summary"] = _clean(m.group(1))[:600]
+                    clean_story(item)
         except Exception:
             pass
         return item
     with ThreadPoolExecutor(max_workers=7) as ex:
         picked = list(ex.map(_og, picked))
-    top = max((i.get("relevance",0) for i in picked), default=1) or 1
+    top = max((i.get("relevance", 0) for i in picked), default=1) or 1
     for i in picked:
-        i["relevance_pct"] = max(18, round(100 * i.get("relevance",0) / top)) if i.get("relevance") else 18
-        words_n = len((i.get("summary","") + " " + i.get("title","")).split())
+        i["relevance_pct"] = max(18, round(100 * i.get("relevance", 0) / top)) if i.get("relevance") else 18
+        words_n = len((i.get("summary", "") + " " + i.get("title", "")).split())
         i["reading_min"] = max(2, min(6, round(words_n / 22)))
-        i.setdefault("image","")
-    return picked, {"source": "live RSS", "feeds_ok": feeds_ok,
-                    "feeds_failed": feeds_failed, "pool": len(unique)}
+        i.setdefault("image", "")
+        i.pop("_feed", None)
+    note = ""
+    if future:
+        note = (f"{period['year']} has not happened yet, so these are preview stories "
+                f"published in {now_year} or earlier ABOUT {period['year']} — each story "
+                "shows its real publication date.")
+    elif period and len(picked) < 5:
+        note = (f"Only {len(picked)} stories published in {period['year']} matched in the "
+                "archives searched; newer stories were rejected, not substituted.")
+    return picked, {"source": "live RSS archive" if period and not future else "live RSS",
+                    "feeds_ok": feeds_ok, "feeds_failed": feeds_failed,
+                    "pool": scanned, "period": period, "future": future,
+                    "rejected_period": rejected_period, "note": note}
 
 def tool_summarize(text, sentences=2):
     """Tool 2: extractive summarizer — first meaningful sentences, trimmed."""
@@ -273,9 +390,18 @@ def reflect(goal, stories, meta):
     checks.append({"label": "On-topic", "ok": on_topic >= max(1, n - 2),
                    "detail": f"{on_topic}/{n} stories match the goal keywords"})
     if on_topic < max(1, n - 2): score -= 15
-    if "sample" in meta["source"]:
+    period = meta.get("period")
+    if period and not meta.get("future") and stories:
+        in_period = sum(1 for s in stories
+                        if (story_date(s) and story_date(s).year == period["year"]))
+        checks.append({"label": "Date accuracy", "ok": in_period == n,
+                       "detail": f"{in_period}/{n} stories actually published in {period['year']}"})
+        if in_period != n: score -= 30
+    if meta.get("note"):
+        checks.append({"label": "Period honesty", "ok": True, "detail": meta["note"]})
+    if "sample" in meta["source"] or meta["source"] == "no matching stories":
         checks.append({"label": "Live data", "ok": False,
-                       "detail": "Live feeds unreachable — sample data used and labelled, not passed off as news"})
+                       "detail": meta.get("note") or "Live feeds unreachable — not passed off as news"})
         score -= 25
     else:
         checks.append({"label": "Live data", "ok": True,
@@ -295,9 +421,18 @@ def run_agent(goal, mode="auto"):
     raw, meta = tool_research(goal)
     step("Research", f"Tool: web research. Scanned {meta['pool']} articles from "
                      f"{len(meta['feeds_ok'])} feeds ({', '.join(meta['feeds_ok']) or 'none'}); "
-                     f"selected {len(raw)} by relevance.", t)
+                     f"selected {len(raw)} by relevance"
+                     + (f"; rejected {meta.get('rejected_period', 0)} outside the requested period"
+                        if meta.get("rejected_period") else "")
+                     + (f". {meta['note']}" if meta.get("note") else "."), t)
     t = time.time()
-    stories = [{**s, "summary": tool_summarize(s["summary"])} for s in raw]
+    stories = []
+    for s in raw:
+        summ = tool_summarize(s["summary"]) if len(s["summary"]) >= 40 else ""
+        if not summ:  # honest fallback from headline+source+date, never headline repeated
+            summ = (f"Reported by {s['source']}" + (f" on {s['published']}" if s.get("published") else "")
+                    + ". The full report is linked at the source below.")
+        stories.append({**s, "summary": summ})
     step("Writing", "Tool: summarizer. Wrote a headline + ≤2-sentence summary per story.", t)
     t = time.time()
     review = reflect(goal, stories, meta)
