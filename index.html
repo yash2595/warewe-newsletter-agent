@@ -147,7 +147,7 @@ font:11px var(--mono);letter-spacing:.14em;text-transform:uppercase;display:flex
 <script>
 const $=id=>document.getElementById(id);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-let mode='auto',result=null,stories=[];
+let mode='auto',result=null,stories=[],backendOk=false;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const PRESETS=[
  ['AI Agents','Create a weekly newsletter on latest AI agent news and send it to our subscribers.'],
@@ -164,11 +164,359 @@ $('mAuto').onclick=()=>setMode('auto');$('mHitl').onclick=()=>setMode('hitl');
 function countUp(el,to,suffix=''){const t0=performance.now(),from=0;
  const tick=t=>{const k=Math.min(1,(t-t0)/900);el.textContent=Math.round(from+(to-from)*k)+suffix;
  if(k<1)requestAnimationFrame(tick);};requestAnimationFrame(tick);}
-async function health(){try{const d=await(await fetch('/api/health')).json();
- countUp($('stFeeds'),d.feeds.length+2);}catch(e){$('stFeeds').textContent='!';}}
-async function history(){try{const d=await(await fetch('/api/history')).json();
- if(d.history.length)$('history').innerHTML=d.history.map(h=>
- `<div>${esc(h.created_at.slice(0,16).replace('T',' '))} · ${esc(h.mode)} · ${h.pool} scanned · ${h.total_ms}ms · ${esc(h.goal.slice(0,48))}</div>`).join('');}catch(e){}}
+
+/* ---------- backend (optional) ---------- */
+/* On GitHub Pages there is no backend: /api/* returns an HTML 404 page.
+   apiJSON never blindly parses it as JSON — it reads text, tries to parse,
+   and throws a clean error so the caller can fall back to browser mode.
+   A raw JSON parse error can never reach the UI. */
+async function apiJSON(path,opts){
+ const res=await fetch(path,opts);
+ const text=await res.text();
+ let data=null; try{data=JSON.parse(text);}catch(e){throw new Error('backend-unavailable');}
+ if(!res.ok)throw new Error((data&&data.error)||'Request failed');
+ return data;
+}
+const postJSON=(path,body)=>apiJSON(path,{method:'POST',
+ headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+
+/* ---------- client-side agent (standalone, mirrors app.py) ---------- */
+const FEEDS={
+ 'Hacker News':'https://hnrss.org/frontpage',
+ 'BBC Technology':'https://feeds.bbci.co.uk/news/technology/rss.xml',
+ 'BBC Sport':'https://feeds.bbci.co.uk/sport/rss.xml',
+ 'BBC World':'https://feeds.bbci.co.uk/news/world/rss.xml',
+ 'BBC Business':'https://feeds.bbci.co.uk/news/business/rss.xml',
+ 'The Verge':'https://www.theverge.com/rss/index.xml',
+ 'Ars Technica':'https://feeds.arstechnica.com/arstechnica/index',
+ 'MIT Tech Review':'https://www.technologyreview.com/feed/',
+ 'TechCrunch':'https://techcrunch.com/feed/',
+ 'NASA':'https://www.nasa.gov/rss/dyn/breaking_news.rss',
+ 'ESPNcricinfo':'https://www.espncricinfo.com/rss/content/story/feeds/0.xml',
+ 'The Guardian':'https://www.theguardian.com/world/rss',
+};
+const STOP=new Set(('the a an and or of to in for on with latest news weekly create send our '+
+ 'newsletter subscribers about from this that will are is it its as at by').split(' '));
+const SAMPLE=[
+ {title:'Sample: AI agents move into everyday workflows',source:'Sample data',link:'https://example.com/sample-1',published:'',image:'',
+  summary:'Sample data (live feeds unavailable). Teams are using small autonomous agents to research, draft and review routine content, with humans approving the final output.'},
+ {title:'Sample: Newsletters get shorter and more personal',source:'Sample data',link:'https://example.com/sample-2',published:'',image:'',
+  summary:'Sample data (live feeds unavailable). Readers prefer concise, well-structured briefings with clear sources over long generic roundups.'},
+ {title:'Sample: Open tools lower the cost of automation',source:'Sample data',link:'https://example.com/sample-3',published:'',image:'',
+  summary:'Sample data (live feeds unavailable). Free RSS feeds and simple scripts can power a useful research pipeline without paid APIs.'},
+];
+const clean=t=>{const d=document.createElement('div');d.innerHTML=String(t||'');
+ return (d.textContent||'').replace(/\s+/g,' ').trim();};
+function keywords(goal){return (goal.toLowerCase().match(/[a-z][a-z0-9+#-]{1,}/g)||[])
+ .filter(w=>!STOP.has(w)&&(w.length>=3||w==='ai'||w==='ml'));}
+async function fetchText(url,timeoutMs=12000){
+ const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),timeoutMs);
+ try{
+  const res=await fetch(url,{signal:ctl.signal});
+  if(!res.ok)throw new Error('HTTP '+res.status);
+  const text=await res.text();
+  if(!text||text.length<40)throw new Error('empty response');
+  return text;
+ }finally{clearTimeout(timer);}
+}
+/* Feed fetch chain (browser mode, no backend). Every hop is CORS-enabled:
+   - search feeds (Google/Bing News — they carry any random topic):
+       rss2json first (fast JSON), then allorigins raw XML
+   - curated feeds: allorigins raw XML first, then codetabs, corsproxy.io,
+       rss2json last (its free tier rate-limits bursts of new feeds)
+   First success wins; every failure is swallowed per-feed. */
+async function viaRss2json(name,url){
+ const text=await fetchText('https://api.rss2json.com/v1/api.json?rss_url='+encodeURIComponent(url),8000);
+ const data=JSON.parse(text);
+ if(data.status!=='ok'||!Array.isArray(data.items)||!data.items.length)
+  throw new Error('rss2json empty');
+ return data.items.map(it=>{
+  let link=(it.link||'').trim();
+  if(link.includes('bing.com/news/apiclick')){
+   try{const u=new URL(link).searchParams.get('url');if(u)link=u;}catch(e){}
+  }
+  const dt=new Date(it.pubDate);
+  return{title:clean(it.title),link,source:clean(it.author)||name,_feed:name,
+   published:isNaN(dt)?clean(it.pubDate).slice(0,16)
+    :dt.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}),
+   image:it.thumbnail||(it.enclosure&&it.enclosure.link)||'',
+   summary:clean(it.description||it.content||'').slice(0,600)};
+ }).filter(i=>i.title&&i.link);
+}
+async function viaXmlProxy(name,url,proxyUrl,timeoutMs){
+ const items=parseFeed(name,await fetchText(proxyUrl,timeoutMs));
+ if(!items.length)throw new Error('no items');
+ return items.map(i=>({...i,_feed:name}));
+}
+async function fetchFeedItems(name,url){
+ const isSearch=name.includes('search');
+ const allorigins='https://api.allorigins.win/raw?url='+encodeURIComponent(url);
+ const codetabs='https://api.codetabs.com/v1/proxy?quest='+encodeURIComponent(url);
+ const corsproxy='https://corsproxy.io/?url='+encodeURIComponent(url);
+ const attempts=isSearch
+  ?[()=>viaRss2json(name,url),
+    ()=>viaXmlProxy(name,url,allorigins,12000),
+    ()=>viaXmlProxy(name,url,codetabs,6000),
+    ()=>viaXmlProxy(name,url,corsproxy,5000)]
+  :[()=>viaXmlProxy(name,url,allorigins,12000),
+    ()=>viaXmlProxy(name,url,codetabs,6000),
+    ()=>viaRss2json(name,url),
+    ()=>viaXmlProxy(name,url,corsproxy,5000)];
+ let lastErr=null;
+ for(const attempt of attempts){
+  try{return await attempt();}
+  catch(e){lastErr=e;}
+ }
+ throw lastErr||new Error('feed unreachable');
+}
+function childText(el,local){for(const c of el.children)if(c.localName===local)return c.textContent||'';return '';}
+function parseFeed(name,xmlText){
+ const doc=new DOMParser().parseFromString(xmlText,'text/xml');
+ if(doc.querySelector('parsererror'))throw new Error('bad xml');
+ const items=[];
+ for(const it of doc.getElementsByTagName('item')){
+  const title=clean(childText(it,'title'));
+  let link=(childText(it,'link')||'').trim();
+  if(!title||!link)continue;
+  const rawDate=childText(it,'pubDate');
+  let published='';const dt=new Date(rawDate);
+  published=isNaN(dt)?clean(rawDate).slice(0,16)
+   :dt.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
+  const descRaw=childText(it,'description');
+  let img='',srcName=name;
+  for(const c of it.children){
+   if((c.localName==='content'||c.localName==='thumbnail')&&c.getAttribute('url')&&!img)img=c.getAttribute('url');
+   if(c.localName==='enclosure'&&c.getAttribute('url')&&!img)img=c.getAttribute('url');
+   if(c.localName==='Image'&&c.textContent&&!img)img=c.textContent.trim();
+   if(c.localName==='Source'&&c.textContent)srcName=clean(c.textContent);
+   if(c.localName==='source'&&c.textContent)srcName=clean(c.textContent);
+  }
+  if(!img){const m=descRaw.match(/<img[^>]+src=["']([^"']+)/i);img=m?m[1]:'';}
+  if(link.includes('bing.com/news/apiclick')){
+   try{const u=new URL(link).searchParams.get('url');if(u)link=u;}catch(e){}
+  }
+  items.push({title,link,source:srcName,published,image:img,summary:clean(descRaw).slice(0,600)});
+ }
+ if(!items.length){ /* Atom */
+  for(const e of doc.getElementsByTagName('entry')){
+   const title=clean(childText(e,'title'));
+   let link='';
+   for(const c of e.children)if(c.localName==='link'&&c.getAttribute('href')){link=c.getAttribute('href');break;}
+   if(!title||!link)continue;
+   const summRaw=childText(e,'summary')||childText(e,'content')||'';
+   const m=summRaw.match(/<img[^>]+src=["']([^"']+)/i);
+   items.push({title,link,source:name,published:clean(childText(e,'published')).slice(0,10),
+    image:m?m[1]:'',summary:clean(summRaw).slice(0,600)});
+  }
+ }
+ return items;
+}
+async function toolResearch(goal,limit=7){
+ const words=keywords(goal);
+ const feeds={...FEEDS};
+ if(words.length){
+  const q=encodeURIComponent(words.join(' '));
+  feeds['Google News search']=`https://news.google.com/rss/search?q=${q}&hl=en-IN&gl=IN&ceid=IN:en`;
+  feeds['Google News India']=`https://news.google.com/rss/search?q=${q}+India&hl=en-IN&gl=IN&ceid=IN:en`;
+  feeds['Bing News search']=`https://www.bing.com/news/search?q=${q}&format=rss`;
+ }
+ /* Search feeds first (they carry any random topic), limited concurrency
+    so free proxies do not rate-limit the run. */
+ const entries=Object.entries(feeds).sort((a,b)=>
+  (b[0].includes('search')?1:0)-(a[0].includes('search')?1:0));
+ const settled=[];const queue=[...entries];
+ const workers=Promise.all(Array.from({length:6},async()=>{
+  while(queue.length){
+   const[name,url]=queue.shift();
+   try{settled.push({name,items:await fetchFeedItems(name,url)});}
+   catch(e){settled.push({name,items:[]});}
+  }
+ }));
+ /* Hard deadline: search feeds land first, so after 18s we publish with
+    whatever has arrived instead of waiting on slow proxy stragglers. */
+ await Promise.race([workers,sleep(18000)]);
+ let pool=[];const feedsOk=[],feedsFailed=[];
+ for(const s of settled){if(s.items.length){pool=pool.concat(s.items);feedsOk.push(s.name);}else feedsFailed.push(s.name);}
+ if(!pool.length)return{stories:SAMPLE.map(s=>({...s,relevance_pct:50,reading_min:2})),
+  meta:{source:'sample data (live feeds unavailable)',feeds_ok:[],feeds_failed:feedsFailed,pool:0}};
+ const seen=new Set(),unique=[];
+ for(const item of pool){
+  const key=item.title.toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,80);
+  if(key&&!seen.has(key)){seen.add(key);unique.push(item);}
+ }
+ const phrases=[];for(let i=0;i<words.length-1;i++)phrases.push(words[i]+' '+words[i+1]);
+ const has=(text,w)=>new RegExp('\\b'+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'s?\\b').test(text);
+ const keywordScore=item=>{
+  const title=item.title.toLowerCase(),body=item.summary.toLowerCase();
+  let s=0;
+  for(const w of words){if(has(title,w))s+=4;if(has(body,w))s+=1.5;}
+  for(const p of phrases){if(title.includes(p))s+=6;if(body.includes(p))s+=3;}
+  return s;
+ };
+ const score=item=>keywordScore(item)
+  +((item._feed||'').includes('search')?3:0)   /* search results are on-topic by construction */
+  +(item.image?1.5:0)+(item.summary?0.5:0);    /* image is a tie-breaker, never the headline act */
+ let ranked=[...unique].sort((a,b)=>score(b)-score(a));
+ const relevant=ranked.filter(i=>keywordScore(i)>0||(i._feed||'').includes('search'));
+ if(relevant.length>=5)ranked=relevant;
+ const picked=[],perSource={};
+ const tryPick=item=>{
+  const tset=new Set(item.title.toLowerCase().match(/[a-z]{4,}/g)||[]);
+  const nearDup=picked.some(p=>{
+   const pset=new Set(p.title.toLowerCase().match(/[a-z]{4,}/g)||[]);
+   const inter=[...tset].filter(x=>pset.has(x)).length;
+   return inter>=Math.max(4,tset.size*0.6);
+  });
+  if(nearDup||(perSource[item.source]||0)>=3)return;
+  picked.push({...item,relevance:Math.round(score(item)*10)/10});
+  perSource[item.source]=(perSource[item.source]||0)+1;
+ };
+ for(const item of ranked){tryPick(item);if(picked.length>=limit)break;}
+ if(picked.length<5){ /* deadline/slow feeds: fill from the full pool, best first */
+  const chosen=new Set(picked.map(i=>i.link));
+  for(const item of [...unique].sort((a,b)=>score(b)-score(a))){
+   if(!chosen.has(item.link))tryPick(item);
+   if(picked.length>=limit)break;
+  }
+ }
+ const top=Math.max(1,...picked.map(i=>i.relevance||0));
+ for(const i of picked){
+  i.relevance_pct=i.relevance?Math.max(18,Math.round(100*i.relevance/top)):18;
+  const n=((i.summary||'')+' '+i.title).split(/\s+/).length;
+  i.reading_min=Math.max(2,Math.min(6,Math.round(n/22)));
+  i.image=i.image||'';
+ }
+ return{stories:picked,meta:{source:'live RSS (browser mode)',feeds_ok:feedsOk,
+  feeds_failed:feedsFailed,pool:unique.length}};
+}
+function toolSummarize(text,sentences=2){
+ const parts=String(text||'').split(/(?<=[.!?])\s+/).map(s=>s.trim()).filter(s=>s.length>30);
+ const out=parts.slice(0,sentences).join(' ')||String(text||'').slice(0,240).trim();
+ return out.slice(0,320).replace(/\s+$/,'')+(out.length>320?'…':'');
+}
+function toolHtml(goal,storiesList){
+ const date=new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'long',year:'numeric'});
+ let title=goal.trim().replace(/\.$/,'');title=title.charAt(0).toUpperCase()+title.slice(1);
+ let cleanTitle=title.replace(/^(create|make|write|generate)\s+(a\s+)?(weekly\s+)?newsletter\s+(on|about)\s+/i,'')
+  .replace(/\s+and send it.*$/i,'').trim()||title;
+ cleanTitle=cleanTitle.charAt(0).toUpperCase()+cleanTitle.slice(1);
+ const hero=storiesList[0],rest=storiesList.slice(1);
+ const meta=s=>[s.source,s.published,s.reading_min?s.reading_min+' min read':''].filter(Boolean).join(' · ');
+ let heroHtml='';
+ if(hero){
+  heroHtml=(hero.image?`<img src="${esc(hero.image)}" alt="" style="width:100%;height:300px;object-fit:cover;display:block">`:'')+
+  `<div style="padding:28px 36px 6px">
+   <div style="font:700 11px Arial;letter-spacing:.2em;color:#b03a2e">TOP STORY</div>
+   <h2 style="margin:10px 0 8px;font:700 30px/1.2 Georgia,serif"><a href="${esc(hero.link)}" style="color:#141310;text-decoration:none">${esc(hero.title)}</a></h2>
+   <div style="font:12px Arial;color:#8a8378;margin-bottom:10px">${esc(meta(hero))}</div>
+   <p style="margin:0;font:16px/1.7 Georgia,serif;color:#3d3a34">${esc(hero.summary)}</p>
+   <p style="margin:14px 0 0"><a href="${esc(hero.link)}" style="display:inline-block;background:#141310;color:#fffdf8;padding:11px 20px;font:700 12px Arial;letter-spacing:.1em;text-decoration:none">READ THE FULL STORY</a></p></div>`;
+ }
+ const rows=rest.map((s,i)=>{
+  const thumb=s.image?`<img src="${esc(s.image)}" alt="" style="width:120px;height:88px;object-fit:cover;float:right;margin:0 0 10px 16px">`:'';
+  return `<article style="padding:22px 36px;border-top:1px solid #e5e0d8;overflow:hidden">${thumb}
+   <div style="font:700 11px Arial;letter-spacing:.14em;color:#b03a2e">STORY ${String(i+2).padStart(2,'0')}</div>
+   <h3 style="margin:8px 0 6px;font:700 21px/1.25 Georgia,serif"><a href="${esc(s.link)}" style="color:#141310;text-decoration:none">${esc(s.title)}</a></h3>
+   <div style="font:12px Arial;color:#8a8378;margin-bottom:8px">${esc(meta(s))}</div>
+   <p style="margin:0;font:15px/1.65 Georgia,serif;color:#3d3a34">${esc(s.summary)}</p>
+   <p style="margin:10px 0 0"><a href="${esc(s.link)}" style="font:700 12px Arial;letter-spacing:.08em;color:#b03a2e;text-decoration:none">READ AT SOURCE →</a></p></article>`;
+ }).join('');
+ return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(cleanTitle)}</title></head>
+<body style="margin:0;background:#ece7dc;padding:36px 16px">
+<div style="max-width:680px;margin:auto;background:#fffdf8;box-shadow:0 18px 50px rgba(20,19,16,.18)">
+ <div style="background:#141310;color:#fffdf8;padding:34px 36px 28px;text-align:center">
+  <div style="font:700 11px Arial;letter-spacing:.3em;color:#c9a45c">THE WEEKLY BRIEFING</div>
+  <h1 style="margin:14px 0 10px;font:700 38px/1.12 Georgia,serif">${esc(cleanTitle)}</h1>
+  <div style="font:12px Arial;letter-spacing:.14em;color:#b8b1a2">${esc(date.toUpperCase())} · ${storiesList.length} STORIES · RESEARCHED BY AN AUTONOMOUS AGENT</div>
+ </div>
+ ${heroHtml}${rows}
+ <footer style="padding:24px 36px;background:#f4f1ea;font:12px/1.7 Arial;color:#8a8378;text-align:center">
+  Compiled by Newsletter Agent · Every story links to its original source<br>Reply to unsubscribe</footer>
+</div></body></html>`;
+}
+function reflect(goal,storiesList,meta){
+ const checks=[];let score=100;const n=storiesList.length;
+ checks.push({label:'Story count',ok:n>=5&&n<=7,detail:`${n} stories selected (target 5–7)`});
+ if(!(n>=5&&n<=7))score-=15;
+ const linked=storiesList.every(s=>/^https?:\/\//.test(s.link||''));
+ checks.push({label:'Source links',ok:linked,
+  detail:linked?'Every story links to its source':'A story is missing its source link'});
+ if(!linked)score-=20;
+ const sources=new Set(storiesList.map(s=>s.source)).size;
+ checks.push({label:'Source diversity',ok:sources>=3,detail:`${sources} different publications`});
+ if(sources<3)score-=10;
+ const shortOk=storiesList.every(s=>s.summary.length>=40&&s.summary.length<=340);
+ checks.push({label:'Summary length',ok:shortOk,
+  detail:shortOk?'Summaries kept to ≤2 sentences':'A summary is too short or too long'});
+ if(!shortOk)score-=10;
+ const words=keywords(goal);
+ const onTopic=words.length?storiesList.filter(s=>
+  words.some(w=>(s.title+' '+s.summary).toLowerCase().includes(w))).length:n;
+ checks.push({label:'On-topic',ok:onTopic>=Math.max(1,n-2),
+  detail:`${onTopic}/${n} stories match the goal keywords`});
+ if(onTopic<Math.max(1,n-2))score-=15;
+ if(meta.source.includes('sample')){
+  checks.push({label:'Live data',ok:false,
+   detail:'Live feeds unreachable — sample data used and labelled, not passed off as news'});
+  score-=25;
+ }else{
+  checks.push({label:'Live data',ok:true,
+   detail:`${meta.pool} articles scanned across ${meta.feeds_ok.length} live feeds`});
+ }
+ return{score:Math.max(score,0),checks};
+}
+async function runAgentClient(goal,runMode){
+ const steps=[],t0=performance.now();
+ const step=(name,detail,started)=>steps.push({step:name,detail,ms:Math.round(performance.now()-started)});
+ step('Planning',`Goal understood: “${goal}”. Plan: research live sources → rank & de-duplicate → summarise → self-review → generate newsletter.`,t0);
+ let t=performance.now();
+ const{stories:raw,meta}=await toolResearch(goal);
+ step('Research',`Tool: web research. Scanned ${meta.pool} articles from ${meta.feeds_ok.length} feeds (${meta.feeds_ok.join(', ')||'none'}); selected ${raw.length} by relevance.`,t);
+ t=performance.now();
+ const written=raw.map(s=>({...s,summary:toolSummarize(s.summary)}));
+ step('Writing','Tool: summarizer. Wrote a headline + ≤2-sentence summary per story.',t);
+ t=performance.now();
+ const review=reflect(goal,written,meta);
+ step('Review',`Self-reflection score ${review.score}/100 — `+review.checks.map(c=>c.detail).join('; '),t);
+ t=performance.now();
+ const newsletter=toolHtml(goal,written);
+ step('Output','Tool: HTML generator. Newsletter ready'+(runMode==='hitl'?' — awaiting human approval.':'.'),t);
+ return{run_id:Math.random().toString(16).slice(2,10),goal,mode:runMode,steps,
+  stories:written,review,newsletter_html:newsletter,source:meta.source,
+  feeds_ok:meta.feeds_ok,feeds_failed:meta.feeds_failed,pool:meta.pool,
+  total_ms:Math.round(performance.now()-t0),created_at:new Date().toISOString()};
+}
+
+/* ---------- history (backend or localStorage) ---------- */
+function localHistory(){try{return JSON.parse(localStorage.getItem('warewe-history')||'[]');}catch(e){return[];}}
+function saveLocalHistory(r){
+ try{const h=localHistory();
+  h.unshift({run_id:r.run_id,goal:r.goal,mode:r.mode,source:r.source,pool:r.pool,
+   total_ms:r.total_ms,created_at:r.created_at});
+  localStorage.setItem('warewe-history',JSON.stringify(h.slice(0,25)));}catch(e){}
+}
+function renderHistory(list){
+ if(list&&list.length)$('history').innerHTML=list.map(h=>
+  `<div>${esc(String(h.created_at).slice(0,16).replace('T',' '))} · ${esc(h.mode)} · ${h.pool} scanned · ${h.total_ms}ms · ${esc(String(h.goal).slice(0,48))}</div>`).join('');
+}
+async function history(){
+ if(backendOk){try{renderHistory((await apiJSON('api/history')).history);return;}catch(e){backendOk=false;}}
+ renderHistory(localHistory());
+}
+async function health(){
+ try{
+  const d=await apiJSON('api/health');
+  if(d&&d.ok){backendOk=true;countUp($('stFeeds'),d.feeds.length+3);return;}
+  throw new Error('backend-unavailable');
+ }catch(e){
+  backendOk=false;
+  countUp($('stFeeds'),Object.keys(FEEDS).length+3);
+  $('status').textContent='Ready — browser mode: the agent researches live sources directly from this page. One instruction is enough.';
+ }
+ history();
+}
+
+/* ---------- rendering ---------- */
 function renderSteps(steps){$('steps').innerHTML=steps.map((s,i)=>`<div class="step" id="step${i}">
  <div class="dot">${i+1}</div><div style="flex:1">
  <div class="name"><span>${esc(s.step)}</span><span class="ms">${s.ms} ms</span></div>
@@ -193,6 +541,8 @@ function renderStories(editable){
 window.removeStory=i=>{collectEdits();stories.splice(i,1);renderStories(true);};
 function collectEdits(){stories.forEach((s,i)=>{const t=$('t'+i),x=$('s'+i);
  if(t)s.title=t.value.trim();if(x)s.summary=x.value.trim();});}
+
+/* ---------- actions: backend if present, browser agent otherwise ---------- */
 $('run').onclick=async()=>{
  const goal=$('goal').value.trim();
  $('status').className='status';$('sendStatus').textContent='';
@@ -201,9 +551,14 @@ $('run').onclick=async()=>{
  $('approve').hidden=true;$('send').disabled=true;
  $('status').textContent='Agent is researching live sources across the web…';
  try{
-  const res=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({goal,mode})});
-  const data=await res.json(); if(!res.ok)throw new Error(data.error||'Run failed');
+  let data=null;
+  if(backendOk){
+   try{data=await postJSON('api/run',{goal,mode});}
+   catch(e){backendOk=false;data=null;}
+  }
+  if(!data)data=await runAgentClient(goal,mode);
   result=data;stories=data.stories;
+  if(!backendOk)saveLocalHistory(data);
   countUp($('stPool'),data.pool);countUp($('stStories'),stories.length);
   countUp($('stScore'),data.review.score);$('stMs').textContent=(data.total_ms/1000).toFixed(1)+'s';
   renderSteps(data.steps);
@@ -216,26 +571,52 @@ $('run').onclick=async()=>{
   else{renderStories(false);$('send').disabled=false;
    $('status').textContent=`Edition ready in ${data.total_ms} ms · source: ${data.source}.`;}
   history();
- }catch(e){$('status').className='status err';
-  $('status').textContent='Something went wrong: '+e.message;}
- finally{$('run').disabled=false;$('run').textContent='Run the Agent';}};
+ }catch(e){
+  /* Last resort: labelled sample edition — the UI must never dead-end. */
+  try{
+   const data=await runAgentClient(goal,mode).catch(()=>null);
+   if(data){result=data;stories=data.stories;renderStories(false);
+    $('preview').srcdoc=data.newsletter_html;$('send').disabled=false;
+    $('status').textContent='Edition ready · source: '+data.source+'.';}
+   else throw e;
+  }catch(e2){$('status').className='status err';
+   $('status').textContent='The agent could not reach live sources just now. Please try again in a moment.';}
+ }finally{$('run').disabled=false;$('run').textContent='Run the Agent';}};
 $('approve').onclick=async()=>{collectEdits();
  if(!stories.length){$('status').className='status err';$('status').textContent='No stories left.';return;}
  $('approve').disabled=true;
- try{const res=await fetch('/api/render',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({goal:result.goal,stories})});
-  const data=await res.json();if(!res.ok)throw new Error(data.error||'Render failed');
-  result.newsletter_html=data.newsletter_html;$('preview').srcdoc=data.newsletter_html;
+ try{
+  let html=null;
+  if(backendOk){
+   try{html=(await postJSON('api/render',{goal:result.goal,stories})).newsletter_html;}
+   catch(e){backendOk=false;}
+  }
+  if(!html)html=toolHtml(result.goal,stories);
+  result.newsletter_html=html;$('preview').srcdoc=html;
   renderStories(false);$('approve').hidden=true;$('send').disabled=false;
   $('status').className='status';$('status').textContent='Approved by editor. Newsletter generated with your edits.';
- }catch(e){$('status').className='status err';$('status').textContent=e.message;}
+ }catch(e){$('status').className='status err';
+  $('status').textContent='Could not generate the newsletter. Please try approving again.';}
  finally{$('approve').disabled=false;}};
 $('send').onclick=async()=>{if(!result)return;$('send').disabled=true;
- try{const res=await fetch('/api/send',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({html:result.newsletter_html,subject:'The Weekly Briefing — '+result.goal.slice(0,60)})});
-  const data=await res.json();if(!res.ok)throw new Error(data.error||'Send failed');
-  $('sendStatus').textContent=`Simulated send complete → subscribers · ${data.bytes} bytes saved to ${data.saved}`;
- }catch(e){$('sendStatus').className='status err';$('sendStatus').textContent=e.message;}
+ try{
+  if(backendOk){
+   try{
+    const data=await postJSON('api/send',{html:result.newsletter_html,
+     subject:'The Weekly Briefing — '+result.goal.slice(0,60)});
+    $('sendStatus').className='status';
+    $('sendStatus').textContent=`Simulated send complete → subscribers · ${data.bytes} bytes saved to ${data.saved}`;
+    return;
+   }catch(e){backendOk=false;}
+  }
+  const blob=new Blob([result.newsletter_html],{type:'text/html'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download='newsletter.html';a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  $('sendStatus').className='status';
+  $('sendStatus').textContent=`Simulated send complete → subscribers · ${blob.size} bytes · newsletter.html downloaded as the outbox copy.`;
+ }catch(e){$('sendStatus').className='status err';
+  $('sendStatus').textContent='Simulated send could not complete. Please try again.';}
  finally{$('send').disabled=false;}};
-health();history();
+health();
 </script></body></html>
