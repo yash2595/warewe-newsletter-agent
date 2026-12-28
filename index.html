@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Briefing Room — Autonomous Newsletter Agent</title>
+<style>
+:root{--ink:#f2ecdf;--muted:#a39a89;--bg:#0d0d0f;--panel:rgba(255,253,248,.045);--line:rgba(242,236,223,.13);
+--accent:#e0524d;--gold:#c9a45c;--ok:#57b98a;--serif:Georgia,'Playfair Display','Times New Roman',serif;
+--sans:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;--mono:ui-monospace,Consolas,monospace}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;color:var(--ink);font-family:var(--sans);
+background:radial-gradient(900px 500px at 85% -10%,rgba(201,164,92,.14),transparent 60%),
+radial-gradient(700px 420px at -10% 20%,rgba(224,82,77,.10),transparent 60%),var(--bg)}
+a{color:inherit}
+.hero{padding:54px 40px 30px;max-width:1500px;margin:auto}
+.kicker{font:700 11px var(--mono);letter-spacing:.34em;color:var(--accent);text-transform:uppercase}
+h1{font:700 clamp(44px,6vw,76px)/1.02 var(--serif);margin:14px 0 14px;letter-spacing:-.015em}
+h1 em{color:var(--gold);font-style:italic}
+.sub{color:var(--muted);font-size:16.5px;max-width:680px;line-height:1.65}
+.stats{display:flex;gap:14px;flex-wrap:wrap;margin-top:28px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 22px;min-width:150px;backdrop-filter:blur(8px)}
+.stat .n{font:700 30px var(--serif);color:var(--gold)}
+.stat .l{font:700 10px var(--mono);letter-spacing:.2em;color:var(--muted);text-transform:uppercase;margin-top:4px}
+.presets{display:flex;gap:10px;flex-wrap:wrap;margin:26px 0 0}
+.preset{background:transparent;border:1px solid var(--line);color:var(--ink);border-radius:999px;
+padding:10px 18px;cursor:pointer;font:600 13px var(--sans);transition:.25s}
+.preset:hover{border-color:var(--gold);color:var(--gold);transform:translateY(-2px)}
+main{display:grid;grid-template-columns:410px 1fr 1.05fr;gap:18px;max-width:1500px;margin:auto;padding:10px 40px 40px}
+@media(max-width:1250px){main{grid-template-columns:380px 1fr}.col-preview{grid-column:1/-1}}
+@media(max-width:780px){main{grid-template-columns:1fr;padding:10px 18px 30px}.hero{padding:36px 20px 20px}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:24px;backdrop-filter:blur(10px)}
+h2{font:700 11px var(--mono);letter-spacing:.26em;text-transform:uppercase;color:var(--gold);margin:0 0 16px}
+label.lbl{display:block;font:700 11px var(--mono);letter-spacing:.18em;color:var(--muted);text-transform:uppercase;margin-bottom:8px}
+textarea{width:100%;background:rgba(0,0,0,.35);border:1px solid var(--line);color:var(--ink);border-radius:12px;
+padding:15px;font:16px/1.55 var(--serif);resize:vertical;min-height:96px}
+textarea:focus,input:focus{outline:1px solid var(--gold)}
+.mode{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
+.mode button{background:rgba(0,0,0,.3);border:1px solid var(--line);border-radius:12px;color:var(--muted);
+padding:14px;cursor:pointer;font:700 12.5px var(--sans);text-align:left;line-height:1.45;transition:.25s}
+.mode button small{display:block;font-weight:400;font-size:11px;margin-top:3px}
+.mode button.on{background:var(--ink);color:#141310;border-color:var(--ink)}
+.run{width:100%;background:linear-gradient(135deg,#e0524d,#b03a2e);color:#fff;border:0;border-radius:12px;
+padding:17px;cursor:pointer;font:700 14px var(--sans);letter-spacing:.14em;text-transform:uppercase;
+box-shadow:0 12px 30px rgba(224,82,77,.35);transition:.25s}
+.run:hover{transform:translateY(-2px);box-shadow:0 18px 38px rgba(224,82,77,.45)}
+.run:disabled{opacity:.5;cursor:wait;transform:none}
+.ghost{width:100%;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:12px;
+padding:14px;cursor:pointer;font:700 12px var(--sans);letter-spacing:.1em;text-transform:uppercase;margin-top:10px;transition:.25s}
+.ghost:hover{border-color:var(--gold);color:var(--gold)}
+.ghost:disabled{opacity:.35;cursor:not-allowed}
+.step{display:flex;gap:14px;padding:14px 0;border-bottom:1px solid var(--line);opacity:.25;transform:translateX(-8px);transition:.55s}
+.step.live{opacity:1;transform:none}
+.step .dot{width:34px;height:34px;flex:none;border-radius:50%;border:1px solid var(--gold);color:var(--gold);
+display:grid;place-items:center;font:700 12px var(--mono)}
+.step.live .dot{background:var(--gold);color:#141310}
+.step .name{font:700 14.5px var(--sans);display:flex;justify-content:space-between;gap:10px}
+.step .ms{font:11px var(--mono);color:var(--muted);font-weight:400}
+.step .detail{color:var(--muted);font-size:13px;line-height:1.55;margin-top:3px}
+.score{display:flex;align-items:center;gap:18px;margin-top:20px;background:rgba(0,0,0,.3);
+border:1px solid var(--line);border-radius:14px;padding:18px}
+.score .num{font:700 48px var(--serif);color:var(--gold)}
+.score .cap{font:11px var(--mono);letter-spacing:.16em;color:var(--muted);text-transform:uppercase;line-height:1.8}
+.checks{margin-top:14px;font-size:13px;line-height:2.05;color:var(--muted)}
+.checks .ok{color:var(--ok)}.checks .bad{color:var(--accent)}
+.story{background:rgba(0,0,0,.28);border:1px solid var(--line);border-radius:16px;overflow:hidden;
+margin-bottom:16px;transition:.3s;animation:rise .6s both}
+.story:hover{transform:translateY(-3px);border-color:rgba(201,164,92,.5)}
+@keyframes rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+.story img{width:100%;height:180px;object-fit:cover;display:block}
+.story .body{padding:18px 20px}
+.story .meta{font:700 10px var(--mono);letter-spacing:.2em;color:var(--accent);text-transform:uppercase}
+.story h3{font:700 21px/1.3 var(--serif);margin:8px 0}
+.story h3 a{text-decoration:none}.story h3 a:hover{color:var(--gold)}
+.story p{color:#cfc8b8;font:14.5px/1.65 var(--serif);margin:0}
+.rel{margin-top:14px}
+.rel .bar{height:6px;background:rgba(242,236,223,.12);border-radius:99px;overflow:hidden}
+.rel .fill{height:100%;background:linear-gradient(90deg,var(--gold),var(--accent));border-radius:99px;transition:width 1s}
+.rel .lab{font:700 10px var(--mono);letter-spacing:.16em;color:var(--muted);text-transform:uppercase;margin-bottom:6px;
+display:flex;justify-content:space-between}
+.story .tools{margin-top:12px;display:flex;gap:16px}
+.story .tools a,.story .tools button{background:none;border:0;color:var(--muted);cursor:pointer;padding:0;
+font:700 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;text-decoration:none}
+.story .tools a:hover,.story .tools button:hover{color:var(--gold)}
+.story input,.story textarea{background:rgba(0,0,0,.35);border:1px solid var(--line);color:var(--ink);
+width:100%;padding:10px;font:14px var(--serif);margin:4px 0;border-radius:8px;min-height:0}
+.empty{color:var(--muted);font:italic 15.5px var(--serif);line-height:1.75;padding:26px 4px}
+iframe{width:100%;height:760px;border:1px solid var(--line);border-radius:16px;background:#ece7dc}
+.status{font:12.5px var(--mono);color:var(--muted);margin-top:14px;line-height:1.8}
+.status.err{color:var(--accent)}
+.log{font:12px/1.95 var(--mono);color:var(--muted);max-height:200px;overflow:auto}
+footer{padding:22px 40px;border-top:1px solid var(--line);color:var(--muted);max-width:1500px;margin:auto;
+font:11px var(--mono);letter-spacing:.14em;text-transform:uppercase;display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+</style></head><body>
+
+<header class="hero">
+  <div class="kicker">Autonomous Editorial Agent</div>
+  <h1>The Briefing <em>Room</em></h1>
+  <div class="sub">Give the agent any goal — AI, cricket, space, startups, anything.
+  It plans, researches live sources across the web, writes, reviews its own draft,
+  and produces a send-ready premium newsletter.</div>
+  <div class="stats">
+    <div class="stat"><div class="n" id="stFeeds">–</div><div class="l">Live sources</div></div>
+    <div class="stat"><div class="n" id="stPool">0</div><div class="l">Articles scanned</div></div>
+    <div class="stat"><div class="n" id="stStories">0</div><div class="l">Stories selected</div></div>
+    <div class="stat"><div class="n" id="stScore">–</div><div class="l">Self-review score</div></div>
+    <div class="stat"><div class="n" id="stMs">–</div><div class="l">Run time</div></div>
+  </div>
+  <div class="presets" id="presets"></div>
+</header>
+
+<main>
+  <section class="card">
+    <h2>Assignment Desk</h2>
+    <label class="lbl" for="goal">Goal for the agent — any topic</label>
+    <textarea id="goal">Create a weekly newsletter on latest AI agent news and send it to our subscribers.</textarea>
+    <div class="mode">
+      <button id="mAuto" class="on">Fully Autonomous<small>Research → write → review → output</small></button>
+      <button id="mHitl">Human-in-the-Loop<small>Pauses after review — edit, approve</small></button>
+    </div>
+    <button class="run" id="run">Run the Agent</button>
+    <button class="ghost" id="approve" hidden>Approve &amp; Generate Newsletter</button>
+    <button class="ghost" id="send" disabled>Simulate Send to Subscribers</button>
+    <div class="status" id="status">Ready. One instruction is enough — the agent does the rest.</div>
+    <h2 style="margin-top:28px">Agent Pipeline</h2>
+    <div id="steps"><div class="empty">The pipeline will light up here, step by step, with timings.</div></div>
+    <div id="reviewBox"></div>
+  </section>
+
+  <section class="card">
+    <h2>Selected Stories</h2>
+    <div id="stories"><div class="empty">No edition yet. Pick a topic above or type your own goal —
+    researched stories will be filed here with images, relevance and sources.</div></div>
+  </section>
+
+  <section class="card col-preview">
+    <h2>Newsletter Preview — Live Email</h2>
+    <iframe id="preview" title="Newsletter preview"
+      srcdoc="<body style='font-family:Georgia,serif;color:#8a8378;padding:44px;background:#ece7dc'>Your premium newsletter will appear here.</body>"></iframe>
+    <div class="status" id="sendStatus"></div>
+    <h2 style="margin-top:26px">Edition History</h2>
+    <div class="log" id="history">No previous editions.</div>
+  </section>
+</main>
+
+<footer><span>Newsletter Agent · Research · Writing · Self-Review</span>
+<span id="footMeta">Every story links to its original source</span></footer>
+
+<script>
+const $=id=>document.getElementById(id);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let mode='auto',result=null,stories=[];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const PRESETS=[
+ ['AI Agents','Create a weekly newsletter on latest AI agent news and send it to our subscribers.'],
+ ['Cricket','Create a weekly newsletter on latest cricket news, India team and IPL'],
+ ['Space & Startups','Create a weekly newsletter on space technology and startup funding news'],
+ ['Stock Market','Create a weekly newsletter on Indian stock market and economy news'],
+ ['Cinema','Create a weekly newsletter on Bollywood and cinema news'],
+ ['Health & Fitness','Create a weekly newsletter on health, fitness and nutrition research'],
+];
+$('presets').innerHTML=PRESETS.map((p,i)=>`<button class="preset" onclick="preset(${i})">${p[0]}</button>`).join('');
+window.preset=i=>{$('goal').value=PRESETS[i][1];$('run').click();};
+function setMode(m){mode=m;$('mAuto').classList.toggle('on',m==='auto');$('mHitl').classList.toggle('on',m==='hitl');}
+$('mAuto').onclick=()=>setMode('auto');$('mHitl').onclick=()=>setMode('hitl');
+function countUp(el,to,suffix=''){const t0=performance.now(),from=0;
+ const tick=t=>{const k=Math.min(1,(t-t0)/900);el.textContent=Math.round(from+(to-from)*k)+suffix;
+ if(k<1)requestAnimationFrame(tick);};requestAnimationFrame(tick);}
+async function health(){try{const d=await(await fetch('/api/health')).json();
+ countUp($('stFeeds'),d.feeds.length+2);}catch(e){$('stFeeds').textContent='!';}}
+async function history(){try{const d=await(await fetch('/api/history')).json();
+ if(d.history.length)$('history').innerHTML=d.history.map(h=>
+ `<div>${esc(h.created_at.slice(0,16).replace('T',' '))} · ${esc(h.mode)} · ${h.pool} scanned · ${h.total_ms}ms · ${esc(h.goal.slice(0,48))}</div>`).join('');}catch(e){}}
+function renderSteps(steps){$('steps').innerHTML=steps.map((s,i)=>`<div class="step" id="step${i}">
+ <div class="dot">${i+1}</div><div style="flex:1">
+ <div class="name"><span>${esc(s.step)}</span><span class="ms">${s.ms} ms</span></div>
+ <div class="detail">${esc(s.detail)}</div></div></div>`).join('');}
+function renderReview(r){$('reviewBox').innerHTML=`<div class="score"><div class="num">${r.score}</div>
+ <div class="cap">Self-reflection<br>score / 100</div></div>
+ <div class="checks">${r.checks.map(c=>`<div><span class="${c.ok?'ok':'bad'}">${c.ok?'✓':'✕'}</span>
+ <b>${esc(c.label)}</b> — ${esc(c.detail)}</div>`).join('')}</div>`;}
+function renderStories(editable){
+ $('stories').innerHTML=stories.length?stories.map((s,i)=>`<article class="story" style="animation-delay:${i*90}ms">
+  ${s.image?`<img src="${esc(s.image)}" alt="" loading="lazy" onerror="this.remove()">`:''}
+  <div class="body">
+  <div class="meta">Story ${String(i+1).padStart(2,'0')} · ${esc(s.source)}${s.published?' · '+esc(s.published):''} · ${s.reading_min||2} min read</div>
+  ${editable?`<input id="t${i}" value="${esc(s.title)}"><textarea id="s${i}" rows="3">${esc(s.summary)}</textarea>`
+   :`<h3><a href="${esc(s.link)}" target="_blank" rel="noopener">${esc(s.title)}</a></h3><p>${esc(s.summary)}</p>`}
+  <div class="rel"><div class="lab"><span>Relevance to goal</span><span>${s.relevance_pct||50}%</span></div>
+  <div class="bar"><div class="fill" style="width:${s.relevance_pct||50}%"></div></div></div>
+  <div class="tools"><a href="${esc(s.link)}" target="_blank" rel="noopener">Source ↗</a>
+  ${editable?`<button onclick="removeStory(${i})">Remove story</button>`:''}</div>
+  </div></article>`).join('')
+ :'<div class="empty">All stories removed. Run the agent again.</div>';}
+window.removeStory=i=>{collectEdits();stories.splice(i,1);renderStories(true);};
+function collectEdits(){stories.forEach((s,i)=>{const t=$('t'+i),x=$('s'+i);
+ if(t)s.title=t.value.trim();if(x)s.summary=x.value.trim();});}
+$('run').onclick=async()=>{
+ const goal=$('goal').value.trim();
+ $('status').className='status';$('sendStatus').textContent='';
+ if(goal.length<4){$('status').className='status err';$('status').textContent='Please enter a clear goal first.';return;}
+ $('run').disabled=true;$('run').textContent='Agent Working…';
+ $('approve').hidden=true;$('send').disabled=true;
+ $('status').textContent='Agent is researching live sources across the web…';
+ try{
+  const res=await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({goal,mode})});
+  const data=await res.json(); if(!res.ok)throw new Error(data.error||'Run failed');
+  result=data;stories=data.stories;
+  countUp($('stPool'),data.pool);countUp($('stStories'),stories.length);
+  countUp($('stScore'),data.review.score);$('stMs').textContent=(data.total_ms/1000).toFixed(1)+'s';
+  renderSteps(data.steps);
+  for(let i=0;i<data.steps.length;i++){$('step'+i).classList.add('live');await sleep(380);}
+  renderReview(data.review);
+  $('footMeta').textContent=`${data.pool} articles scanned · ${data.feeds_ok.length} feeds live · run ${data.run_id}`;
+  $('preview').srcdoc=data.newsletter_html;
+  if(mode==='hitl'){renderStories(true);$('approve').hidden=false;
+   $('status').textContent='Paused after self-review. Edit or remove stories, then approve.';}
+  else{renderStories(false);$('send').disabled=false;
+   $('status').textContent=`Edition ready in ${data.total_ms} ms · source: ${data.source}.`;}
+  history();
+ }catch(e){$('status').className='status err';
+  $('status').textContent='Something went wrong: '+e.message;}
+ finally{$('run').disabled=false;$('run').textContent='Run the Agent';}};
+$('approve').onclick=async()=>{collectEdits();
+ if(!stories.length){$('status').className='status err';$('status').textContent='No stories left.';return;}
+ $('approve').disabled=true;
+ try{const res=await fetch('/api/render',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({goal:result.goal,stories})});
+  const data=await res.json();if(!res.ok)throw new Error(data.error||'Render failed');
+  result.newsletter_html=data.newsletter_html;$('preview').srcdoc=data.newsletter_html;
+  renderStories(false);$('approve').hidden=true;$('send').disabled=false;
+  $('status').className='status';$('status').textContent='Approved by editor. Newsletter generated with your edits.';
+ }catch(e){$('status').className='status err';$('status').textContent=e.message;}
+ finally{$('approve').disabled=false;}};
+$('send').onclick=async()=>{if(!result)return;$('send').disabled=true;
+ try{const res=await fetch('/api/send',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({html:result.newsletter_html,subject:'The Weekly Briefing — '+result.goal.slice(0,60)})});
+  const data=await res.json();if(!res.ok)throw new Error(data.error||'Send failed');
+  $('sendStatus').textContent=`Simulated send complete → subscribers · ${data.bytes} bytes saved to ${data.saved}`;
+ }catch(e){$('sendStatus').className='status err';$('sendStatus').textContent=e.message;}
+ finally{$('send').disabled=false;}};
+health();history();
+</script></body></html>
