@@ -37,7 +37,65 @@ FEEDS = {
     "The Guardian": "https://www.theguardian.com/world/rss",
 }
 STOP = set("the a an and or of to in for on with latest news weekly create send our "
-           "newsletter subscribers about from this that will are is it its as at by".split())
+           "newsletter subscribers about from this that will are is it its as at by "
+           "today current recent now week daily".split())
+# Topic concepts + synonyms: a story must actually match the asked topic.
+SYN = {
+ "ai": ["ai","artificial intelligence","llm","large language model","generative ai","machine learning","openai","anthropic","chatgpt","gemini","claude"],
+ "agent": ["agent","agents","agentic","autonomous agent","ai assistant"],
+ "agents": ["agent","agents","agentic","autonomous agent","ai assistant"],
+ "stock": ["stock","stocks","share","shares","sensex","nifty","equity","bse","nse","dalal street"],
+ "market": ["market","markets","sensex","nifty","trading","investors"],
+ "space": ["space","rocket","satellite","nasa","isro","orbital","spacecraft","launch vehicle"],
+ "startup": ["startup","startups","start-up","funding","venture capital","founder","seed round"],
+ "startups": ["startup","startups","start-up","funding","venture capital","founder","seed round"],
+ "cinema": ["cinema","film","films","movie","movies","bollywood","box office","filmmaker"],
+ "film": ["cinema","film","films","movie","movies","bollywood","box office"],
+ "bollywood": ["bollywood","cinema","film","movie","box office"],
+ "cricket": ["cricket","ipl","wicket","batsman","bowler","test match","odi","t20"],
+ "ipl": ["ipl","indian premier league"],
+ "health": ["health","fitness","nutrition","disease","doctor","hospital","wellness"],
+ "fitness": ["fitness","health","workout","nutrition","exercise"],
+ "economy": ["economy","economic","gdp","inflation","rbi","fiscal"],
+ "technology": ["technology","tech","software","gadget","smartphone"],
+}
+
+def topic_model(goal):
+    words, groups, used = keywords(goal), [], set()
+    for a, b, label in [("stock","market","stock market"),
+                        ("artificial","intelligence","artificial intelligence")]:
+        if a in words and b in words:
+            groups.append({"label": label,
+                           "terms": list(dict.fromkeys(SYN.get(a,[a]) + SYN.get(b,[b]) + [a+" "+b]))})
+            used.update([a, b])
+    for w in words:
+        if w in used or any(g["label"] in (w, w.rstrip("s")) for g in groups):
+            continue
+        groups.append({"label": w, "terms": SYN.get(w, [w, w.rstrip("s"), w+"s"])})
+    g = goal.lower()
+    max_age = 3 if re.search(r"\btoday\b", g) else 14 if re.search(r"\b(latest|this week|weekly|current)\b", g) else 60
+    return {"words": words, "groups": groups, "max_age_days": max_age}
+
+def _term_hit(text, t):
+    return t in text if " " in t else bool(re.search(r"\b" + re.escape(t) + r"\b", text))
+
+def match_info(item, model):
+    title, body = item["title"].lower(), (item.get("summary") or "").lower()
+    title_g = any_g = 0; score = 0
+    for grp in model["groups"]:
+        in_t = any(_term_hit(title, t) for t in grp["terms"])
+        in_b = any(_term_hit(body, t) for t in grp["terms"])
+        title_g += in_t; any_g += (in_t or in_b)
+        score += (10 if in_t else 0) + (4 if in_b else 0)
+    n = len(model["groups"])
+    if n > 1 and title_g == n:
+        score += 8
+    ok = bool(n) and (any_g == 1 if n == 1 else
+                      (any_g == 2 or (title_g >= 1 and score >= 10)) if n == 2 else
+                      (any_g >= 2 and title_g >= 1))
+    pct = min(99, round(45 + 45 * any_g / max(1, n) + min(9, title_g * 3)))
+    return {"pass": ok, "score": score, "title_groups": title_g,
+            "any_groups": any_g, "pct": pct}
 SAMPLE = [  # only if every live feed is unreachable; always labelled as sample
     {"title": "Sample: AI agents move into everyday workflows", "source": "Sample data",
      "link": "https://example.com/sample-1", "published": "",
@@ -209,6 +267,12 @@ def tool_research(goal, limit=7):
             feeds["Google News search"] = f"https://news.google.com/rss/search?q={q}&hl=en-IN&gl=IN&ceid=IN:en"
             feeds["Google News India search"] = f"https://news.google.com/rss/search?q={q}+India&hl=en-IN&gl=IN&ceid=IN:en"
             feeds["Bing News search"] = f"https://www.bing.com/news/search?q={q}&format=rss"
+            syn = " ".join(dict.fromkeys(t for g in topic_model(goal)["groups"] for t in g["terms"][:4]))
+            if syn and syn != base:
+                feeds["Google News topic search"] = ("https://news.google.com/rss/search?q="
+                    + urllib.parse.quote_plus(syn) + "&hl=en-IN&gl=IN&ceid=IN:en")
+                feeds["Bing News topic search"] = ("https://www.bing.com/news/search?q="
+                    + urllib.parse.quote_plus(syn) + "&format=rss")
     if not period:  # curated feeds are current-only; useless for archive goals
         feeds.update(FEEDS)
     with ThreadPoolExecutor(max_workers=max(1, len(feeds))) as ex:
@@ -231,45 +295,49 @@ def tool_research(goal, limit=7):
             else:
                 rejected_period += 1
         pool = kept
+    rejected_old = 0
+    if not period:  # today/latest/current goals never answered with old news
+        from datetime import timedelta
+        cutoff = datetime.now(timezone.utc) - timedelta(days=topic_model(goal)["max_age_days"])
+        kept = []
+        for item in pool:
+            dt = story_date(item)
+            if dt and cutoff <= dt <= datetime.now(timezone.utc) + timedelta(days=1):
+                kept.append(item)
+            else:
+                rejected_old += 1
+        pool = kept
     if not pool:
         note = (f"No stories published in {period['year']} were found in the archives searched; "
                 "current news was NOT substituted." if period and not future else
                 "Live feeds unreachable.")
         return [], {"source": "no matching stories", "feeds_ok": feeds_ok,
                     "feeds_failed": feeds_failed, "pool": scanned, "period": period,
-                    "future": future, "rejected_period": rejected_period, "note": note}
+                    "future": future, "rejected_period": rejected_period, "rejected_old": rejected_old, "note": note}
     seen_t, seen_l, unique = set(), set(), []
     for item in pool:  # de-dupe by normalised title AND link
         key = _norm(item["title"])[:80]
         link_key = re.sub(r"[?#].*$", "", item["link"].lower())
         if key and key not in seen_t and link_key not in seen_l:
             seen_t.add(key); seen_l.add(link_key); unique.append(item)
-    phrases = [" ".join(words[i:i+2]) for i in range(len(words) - 1)]
+    model = topic_model(goal)
+    infos = {id(i): match_info(i, model) for i in unique}
     def score(item):
-        title, body = item["title"].lower(), item["summary"].lower()
-        s = sum(4 for w in words if re.search(r"\b" + re.escape(w) + r"s?\b", title))
-        s += sum(1.5 for w in words if re.search(r"\b" + re.escape(w) + r"s?\b", body))
-        s += sum(6 for p in phrases if p in title) + sum(3 for p in phrases if p in body)
-        if period and str(period["year"]) in title:
+        s = infos[id(item)]["score"]
+        if period and str(period["year"]) in item["title"]:
             s += 5
-        if len(item["summary"]) >= 80:
-            s += 9  # real source description beats headline-only items
-        elif item["summary"]:
-            s += 0.5
-        if item.get("image"):
-            s += 1.5
-        return s
-    ranked = sorted(unique, key=score, reverse=True)
-    relevant = [i for i in ranked if score(i) > 0.5]
-    if len(relevant) >= 3:
-        ranked = relevant
+        s += 2 if len(item["summary"]) >= 80 else 0.5 if item["summary"] else 0
+        return s + (0.5 if item.get("image") else 0)
+    # strict threshold: off-topic rejected outright, never used as filler
+    ranked = sorted([i for i in unique if infos[id(i)]["pass"]], key=score, reverse=True)
+    rejected_offtopic = len(unique) - len(ranked)
     picked, per_source = [], Counter()
     for item in ranked:
         tset = set(re.findall(r"[a-z]{4,}", item["title"].lower()))
         if any(len(tset & set(re.findall(r"[a-z]{4,}", p["title"].lower()))) >= max(4, len(tset) * 0.6) for p in picked):
             continue
         if per_source[item["source"]] < 3:
-            item = {**item, "relevance": round(score(item), 1)}
+            item = {**item, "relevance": round(score(item), 1), "relevance_pct": infos[id(item)]["pct"]}
             picked.append(item); per_source[item["source"]] += 1
         if len(picked) >= limit:
             break
@@ -295,9 +363,7 @@ def tool_research(goal, limit=7):
         return item
     with ThreadPoolExecutor(max_workers=7) as ex:
         picked = list(ex.map(_og, picked))
-    top = max((i.get("relevance", 0) for i in picked), default=1) or 1
     for i in picked:
-        i["relevance_pct"] = max(18, round(100 * i.get("relevance", 0) / top)) if i.get("relevance") else 18
         words_n = len((i.get("summary", "") + " " + i.get("title", "")).split())
         i["reading_min"] = max(2, min(6, round(words_n / 22)))
         i.setdefault("image", "")
@@ -307,13 +373,17 @@ def tool_research(goal, limit=7):
         note = (f"{period['year']} has not happened yet, so these are preview stories "
                 f"published in {now_year} or earlier ABOUT {period['year']} — each story "
                 "shows its real publication date.")
+    elif len(picked) < 5 and not period:
+        note = (f"Only {len(picked)} stories actually matched the goal in the last "
+                f"{model['max_age_days']} days; off-topic and older stories were "
+                "rejected, not substituted.")
     elif period and len(picked) < 5:
         note = (f"Only {len(picked)} stories published in {period['year']} matched in the "
                 "archives searched; newer stories were rejected, not substituted.")
     return picked, {"source": "live RSS archive" if period and not future else "live RSS",
                     "feeds_ok": feeds_ok, "feeds_failed": feeds_failed,
                     "pool": scanned, "period": period, "future": future,
-                    "rejected_period": rejected_period, "note": note}
+                    "rejected_period": rejected_period, "rejected_old": rejected_old, "rejected_offtopic": rejected_offtopic, "note": note}
 
 def tool_summarize(text, sentences=2):
     """Tool 2: extractive summarizer — first meaningful sentences, trimmed."""
@@ -384,11 +454,10 @@ def reflect(goal, stories, meta):
     checks.append({"label": "Summary length", "ok": short,
                    "detail": "Summaries kept to ≤2 sentences" if short else "A summary is too short or too long"})
     if not short: score -= 10
-    words = keywords(goal)
-    on_topic = sum(1 for s in stories
-                   if any(w in (s["title"] + s["summary"]).lower() for w in words)) if words else n
+    model = topic_model(goal)
+    on_topic = sum(1 for s in stories if match_info(s, model)["pass"]) if model["groups"] else n
     checks.append({"label": "On-topic", "ok": on_topic >= max(1, n - 2),
-                   "detail": f"{on_topic}/{n} stories match the goal keywords"})
+                   "detail": f"{on_topic}/{n} stories match the asked topic ({' + '.join(g['label'] for g in model['groups'])})"})
     if on_topic < max(1, n - 2): score -= 15
     period = meta.get("period")
     if period and not meta.get("future") and stories:

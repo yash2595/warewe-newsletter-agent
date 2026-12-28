@@ -76,3 +76,12 @@ them with 12 curated feeds (BBC Sport/World/Business, NASA, ESPNcricinfo,
 Guardian, TechCrunch, etc.). Stories carry images where the source provides
 them, relevance % and reading time. Topic presets in the UI: AI Agents,
 Cricket, Space & Startups, Stock Market, Cinema, Health & Fitness.
+
+## Accuracy rules
+- Any topic/date: stories must match the asked topic concepts (with synonyms,
+  e.g. Sensex/Nifty for stock market, Bollywood/film for cinema, ISRO/rocket
+  for space). Off-topic stories are rejected outright, never used as filler.
+- A named year means stories actually published in that year; "today" means
+  the last 3 days, "latest" the last 14 days. Old/undated stories are
+  rejected and the rejection counts are shown in the Research step.
+- Relevance % is absolute (concept match in title/summary), not relative.
